@@ -75,9 +75,14 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 .pc .st{display:inline-block;margin-top:8px;font-size:12px;font-weight:700;border-radius:4px;padding:2px 6px;background:var(--alt);color:var(--mut)}
 .pc .st.now{background:#dff5e7;color:#11683a}
 .pc.win .st{background:#fff2c2;color:#6b5100}
+.view{margin:10px 0 4px;padding:8px 12px;border-radius:10px;font-size:15px;font-weight:700;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--card);border-left:6px solid var(--line)}
+.view.adm{border-left-color:var(--acc)}.view.ply{border-left-color:var(--head2)}.view.none{border-left-color:var(--gold)}
+.view span{font-weight:400;color:var(--mut)}
+.view select{font-size:15px;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 8px}
 .me{display:inline-block;margin-left:4px;font-size:11px;font-weight:700;color:#fff;background:var(--head2);border-radius:4px;padding:1px 5px;vertical-align:3px}
 </style>
 <main>
+<div class="view" id="view"></div>
 <div class="cap" id="stcap">KLASYFIKACJA ŁĄCZNA · 1 PKT ZA WYGRANY KONKURS, REMIS 0,5</div>
 <div id="seasons"></div>
 <div id="standings"></div>
@@ -189,7 +194,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 
 <script>
 {
-const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"";
+const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -279,7 +284,7 @@ function hk(h){const f=fold(h);const hs=(f.match(/(?:hs|k)\s?(\d{2,3})/)||[])[1]
 function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
 const isFinal=r=>r&&(r.final===true||/koncow|final/.test(fold(r.file)));
 const near=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.06;
-function adminName(){if(qs.get("admin"))return qs.get("admin");return ADM||""}
+function adminName(){if(qs.get("admin"))return qs.get("admin");return INJ_ADM||ADM||""}
 const isAdmin=()=>!!ME&&ME===adminName();
 
 function build(){
@@ -597,8 +602,19 @@ function renderEditor(C){
   }
   box.innerHTML=html;
 }
+function viewBadge(nicks){
+  const v=$("view"),A=adminName();
+  const opts=[""].concat(nicks);if(ME&&!opts.includes(ME))opts.push(ME);if(A&&!opts.includes(A))opts.push(A);
+  const sel=`<label><span>Jestem:</span> <select id="who2">${opts.map(n=>`<option value="${esc(n)}"${n===ME?" selected":""}>${n?esc(n):"(wybierz)"}</option>`).join("")}</select></label>`;
+  let cls,txt;
+  if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest pod klasyfikacją</span>`}
+  else if(ME){cls="ply";txt=`WIDOK GRACZA · ${esc(ME)} <span>${A?`admin to ${esc(A)}`:"admin jeszcze nieznany (pojawi się po pierwszym wyniku)"}</span>`}
+  else{cls="none";txt=`PODGLĄD · nie wybrano gracza <span>wybierz siebie, żeby widzieć swoje opcje</span>`}
+  const html=`<div>${txt}</div>${sel}`;
+  v.className="view "+cls;if(v.innerHTML!==html)v.innerHTML=html;
+}
 function adminPanel(nicks){
-  const box=$("admin");
+  const box=$("admin");viewBadge(nicks);
   $("adminlbl").textContent=adminName()?`Admin: ${adminName()}${isAdmin()?" (Ty)":""}`:"";
   sessionPanel();
   if(!isAdmin()){box.innerHTML=ME&&permReset(ME)?`<div class="panel"><span class="legend">Admin pozwolił Ci czyścić tablicę.</span><div class="rowb"><button type="button" class="plain red" id="newseason">Nowy Puchar Świata: wyczyść tablicę u wszystkich</button></div>${seasonBtn()}</div>`:"";return}
@@ -611,7 +627,9 @@ function adminPanel(nicks){
   box.innerHTML=`<div class="panel"><h3>Panel admina</h3>${list.length?list.map(r=>`<div class="rowb"><span><b>${esc(r.nick)}</b> prosi o poprawkę: ${esc(compName(r.comp))}</span>
     <button type="button" class="plain go" data-grant="${esc(r.nick)}|${esc(r.comp)}">Zezwól</button><button type="button" class="plain" data-deny="${esc(r.nick)}|${esc(r.comp)}">Odrzuć</button></div>`).join(""):`<span class="legend">Brak próśb o poprawki. Swoje i cudze wyniki poprawiasz przyciskiem ✎ w tabeli serii.</span>`}
     ${others.map(n=>`<label class="rowb" style="font-weight:400"><input type="checkbox" data-perm="${esc(n)}" ${permReset(n)?"checked":""} style="width:auto;min-height:0"> Pozwól graczowi <b>${esc(n)}</b> czyścić tablicę</label>`).join("")}
-    <div class="rowb"><button type="button" class="plain" id="delcomp">Usuń wybrany konkurs z tablicy</button></div>${seasonBtn()}</div>`;
+    <div class="rowb"><button type="button" class="plain" id="delcomp">Usuń wybrany konkurs z tablicy</button></div>${seasonBtn()}
+    <div class="rowb"><button type="button" class="plain red" id="newseason">Nowy Puchar Świata: wyczyść tablicę u wszystkich</button></div>
+    <span class="legend" style="margin:0">Przed wyczyszczeniem tablica robi kopię. Cofniesz to przyciskiem „Przywróć” na dole strony.</span></div>`;
 }
 // nowy sezon bez kasowania wyników (sam zaczyna się też po N konkursach)
 function seasonBtn(){const last=D.list.at(-1);if(!last)return "";const on=seasonBreaks().has(last.id);const N=wcN();
@@ -952,7 +970,7 @@ $("admin").addEventListener("click",e=>{
     if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent=`Usunąć konkurs ${C.n} (${C.hill})? Kliknij jeszcze raz`;setTimeout(()=>{b.dataset.sure="";b.textContent="Usuń wybrany konkurs z tablicy"},5000);return}
     snapshot(true);pub({t:"del",comp:C.id,by:ME});follow=true;return}
   if(e.target.id==="newseason"){const b=e.target;
-    if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Na pewno? Wyniki znikną u obu graczy. Kliknij jeszcze raz";setTimeout(()=>{b.dataset.sure="";b.textContent="Nowy Puchar Świata: wyczyść tablicę u obu"},5000);return}
+    if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Na pewno? Wyniki znikną u obu graczy. Kliknij jeszcze raz";setTimeout(()=>{b.dataset.sure="";b.textContent="Nowy Puchar Świata: wyczyść tablicę u wszystkich"},5000);return}
     pub({t:"reset",by:ME})}
 });
 $("session").addEventListener("click",e=>{
@@ -970,6 +988,7 @@ $("chatform").addEventListener("submit",e=>{e.preventDefault();const t=$("chatin
   if(!ME){$("chatin").value="";$("chatin").placeholder="Najpierw wybierz na dole „Ja to”";return}
   pub({t:"chat",nick:ME,text:t.slice(0,300)});$("chatin").value=""});
 $("who").addEventListener("change",e=>{ME=e.target.value;store.set("dsj4live:me",ME);follow=true;render()});
+$("view").addEventListener("change",e=>{if(e.target.id!=="who2")return;ME=e.target.value;store.set("dsj4live:me",ME);follow=true;render()});
 $("setup").addEventListener("submit",e=>{e.preventDefault();const v=$("room").value.trim();if(!v)return;ROOM=v;start()});
 $("change").addEventListener("click",()=>{if(es)es.close();$("foot").hidden=true;$("setup").hidden=false;$("room").value=ROOM;$("room").focus()});
 
