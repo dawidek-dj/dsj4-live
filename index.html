@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSJ4 Live – wyniki na żywo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: oficjalna tabela wyników na żywo, sucha i czytelna.
+   IDEA: tablica live results ze skoczni: belka nagłówka, zakładki serii, wiersze z odległością i notą.
+   PICTURE: klasyfikacja łączna i pojedynek w wybranym konkursie nad tabelą serii.
+   COLOUR/TYPE: biel, granat zawodów, czerwony akcent lidera; Roboto Condensed.
+   LAYOUT: jedna kolumna, tabele na całą szerokość telefonu. */
+:root{color-scheme:light dark;--bg:light-dark(#eef1f5,#0b0f14);--card:light-dark(#fff,#141b23);--ink:light-dark(#0d1b2a,#e8eef4);--mut:light-dark(#5b6b7b,#91a2b3);--line:light-dark(#dfe5eb,#233040);--head:#0b2a4a;--head2:#123b66;--acc:#e30613;--gold:#e0a800;--alt:light-dark(#f6f8fa,#18212b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Roboto Condensed",system-ui,sans-serif;overflow-x:clip}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.bar{background:var(--head);color:#fff;padding:14px max(4vw,14px) 0}
+.bar .row{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;font-weight:600;color:#b9cde3}
+.live{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.live i{width:9px;height:9px;border-radius:50%;background:#7d8ea0}
+.live.on i{background:#2bd46b;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.35}}
+.nav{display:flex;align-items:center;gap:8px;margin-top:10px}
+.nav button{flex:none;width:44px;height:44px;border-radius:10px;border:1px solid #2d5279;background:var(--head2);color:#fff;font:800 22px "Roboto Condensed",sans-serif;cursor:pointer}
+.nav button:disabled{opacity:.35;cursor:default}
+.nav .t{flex:1;min-width:0}
+.nav .no{font-size:14px;font-weight:700;color:#b9cde3}
+.bar h1{margin:0;font-size:30px;line-height:1.05;font-weight:800;text-wrap:balance}
+.bar .kind{color:#d6e3f0;font-size:15px;margin:6px 0 10px}
+.back{display:inline-block;margin:0 0 10px;font:700 14px "Roboto Condensed",sans-serif;color:#fff;background:var(--acc);border:0;border-radius:8px;min-height:36px;padding:0 12px;cursor:pointer}
+.tabs{display:flex;gap:2px;overflow-x:auto;margin:0 calc(-1*max(4vw,14px));padding:0 max(4vw,14px)}
+.tabs button{flex:none;font:700 15px "Roboto Condensed",sans-serif;color:#b9cde3;background:var(--head2);border:0;border-radius:8px 8px 0 0;min-height:44px;padding:0 16px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid #7fb2ff;outline-offset:2px}
+</style>
+<header class="bar">
+  <div class="row"><span>WYNIKI NA ŻYWO · DSJ4</span><span class="live" id="live"><i></i><span id="ago">łączenie…</span></span></div>
+  <div class="nav">
+    <button type="button" id="prev" aria-label="Poprzedni konkurs">‹</button>
+    <div class="t"><div class="no" id="compno">Konkurs</div><h1 id="hill">Czekam na pierwszy wynik</h1></div>
+    <button type="button" id="next" aria-label="Następny konkurs">›</button>
+  </div>
+  <div class="kind" id="kind">Po wylądowaniu wynik pojawi się sam</div>
+  <button type="button" class="back" id="backnow" hidden>Wróć do bieżącego konkursu</button>
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+</header>
+
+<style>
+main{max-width:760px;margin:0 auto;padding:14px max(3vw,10px) 40px}
+.cap{font-size:13px;font-weight:700;color:var(--mut);margin:18px 2px 6px;letter-spacing:.02em}
+.duel{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.pc{background:var(--card);border-radius:12px;padding:12px 14px;border-top:5px solid var(--line)}
+.pc.win{border-top-color:var(--gold)}
+.pc .nm{font-weight:800;font-size:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc .tot{font-size:32px;font-weight:800;line-height:1.05;margin-top:4px}
+.pc .sub{color:var(--mut);font-size:14px}
+.pc .st{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;border-radius:4px;padding:2px 6px;background:var(--alt);color:var(--mut)}
+.pc .st.now{background:#dff5e7;color:#11683a}
+.pc.win .st{background:#fff2c2;color:#6b5100}
+.me{display:inline-block;margin-left:4px;font-size:11px;font-weight:700;color:#fff;background:var(--head2);border-radius:4px;padding:1px 5px;vertical-align:3px}
+</style>
+<main>
+<div class="cap">KLASYFIKACJA ŁĄCZNA · 1 PKT ZA WYGRANY KONKURS</div>
+<div id="standings"></div>
+<div class="cap" id="duelcap">TEN KONKURS</div>
+<div id="duel"></div>
+
+<style>
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
+th{background:var(--head);color:#fff;font-size:13px;font-weight:600;padding:9px 6px;text-align:right}
+td{padding:11px 6px;text-align:right;border-bottom:1px solid var(--line);vertical-align:middle}
+th:first-child,td:first-child{text-align:center;width:44px}
+th.l,td.l{text-align:left}
+tbody tr:nth-child(even){background:var(--alt)}
+tbody tr:last-child td{border-bottom:0}
+td.rk{font-weight:800;font-size:18px}
+tr.lead td.rk{color:var(--acc)}
+td.nm{font-weight:700}
+td small{display:block;font-weight:400;color:var(--mut);font-size:13px;white-space:normal}
+td.pts{font-weight:800;font-size:18px}
+td.wait{color:var(--mut);text-align:left}
+.legend{color:var(--mut);font-size:13px;margin:6px 2px 0}
+.big{font-size:22px;font-weight:800}
+tr.click{cursor:pointer}
+tr.sel td{background:light-dark(#e8f0fb,#1a2a3d)}
+.w{color:#6b5100;background:#fff2c2;border-radius:4px;padding:1px 5px;font-size:12px;font-weight:700;white-space:nowrap}
+@media(max-width:420px){.hide-s{display:none}}
+</style>
+<div class="cap" id="tabcap"></div>
+<div id="table"></div>
+<p class="legend" id="legend"></p>
+<div id="ticker"></div>
+<div class="cap">WSZYSTKIE KONKURSY</div>
+<div id="comps"></div>
+
+<style>
+.setup{background:var(--card);border-radius:12px;padding:16px;margin-top:4px;display:grid;gap:10px}
+.setup label{font-weight:700}
+.setup input{font:16px "Roboto Condensed",sans-serif;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button.plain{font:700 15px "Roboto Condensed",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--head);color:#fff;border-color:var(--head)}
+footer{margin-top:26px;color:var(--mut);font-size:14px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+footer code{color:var(--ink)}
+.bad{color:var(--acc)}
+</style>
+<form class="setup" id="setup" hidden>
+  <label for="room">Kod pokoju</label>
+  <input id="room" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="np. dsj4-3fa91c2e">
+  <button class="plain go" type="submit">Pokaż wyniki</button>
+</form>
+<footer id="foot" hidden>
+  <span>Pokój: <code id="roomcode"></code></span>
+  <span id="conn"></span>
+  <button class="plain" type="button" id="reset">Wyczyść tablicę</button>
+  <button class="plain" type="button" id="change">Zmień pokój</button>
+</footer>
+</main>
+
+<script>
+{
+const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
+const fd=x=>x==null||isNaN(x)?"–":(Math.round(x*100)%10?Number(x).toFixed(2):Number(x).toFixed(1));
+const sg=x=>x==null?"":(x>0?"+":x<0?"−":"")+Math.abs(x).toFixed(1);
+const qs=new URLSearchParams(location.search);
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const SERVER=(qs.get("serwer")||"https://ntfy.sh").replace(/\/$/,"");
+let ROOM=(qs.get("pokoj")||INJ_ROOM||store.get("dsj4live:room")||"").trim();
+let ME=qs.get("ja")||INJ_ME||store.get("dsj4live:me")||"";
+let results=[],jumps=[],resetAt=0,es=null,connected=false;
+let sel=null,follow=true,tab=null,userTab=false;
+
+// ---------- dane: zapis, odbiór
+function load(){try{const d=JSON.parse(store.get("dsj4live:data:"+ROOM)||"{}");results=d.results||[];jumps=d.jumps||[];resetAt=d.resetAt||0}catch(e){results=[];jumps=[];resetAt=0}}
+function save(){store.set("dsj4live:data:"+ROOM,JSON.stringify({results:results.slice(-600),jumps:jumps.slice(-600),resetAt}))}
+function add(d){
+  if(!d||d.v!==1||!d.uid||d.ts<resetAt)return false;
+  const L=d.t==="jump"?jumps:results;
+  if(L.some(x=>x.uid===d.uid))return false;
+  L.push(d);L.sort((a,b)=>a.ts-b.ts);return true;
+}
+let pending=null;
+function connect(){
+  if(es)es.close();
+  es=new EventSource(`${SERVER}/${encodeURIComponent(ROOM)}/sse?since=all`);
+  es.onopen=()=>{connected=true;status()};
+  es.onerror=()=>{connected=false;status()};
+  es.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.event!=="message")return;
+    if(add(JSON.parse(m.message))){save();clearTimeout(pending);pending=setTimeout(render,120)}}catch(err){}};
+}
+
+// ---------- skocznie i konkursy
+function fold(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/ł/g,"l").toLowerCase()}
+function hk(h){const f=fold(h);const hs=(f.match(/(?:hs|k)\s?(\d{2,3})/)||[])[1];return hs?"hs"+hs:((f.match(/[a-z]{3,}/)||[""])[0])}
+function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
+const isFinal=r=>r&&(r.final===true||/koncow|final/.test(fold(r.file)));
+const near=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.06;
+
+// Każdy gracz ma swoją kolejność skoczni (wizyt). Konkurs = n-ta wizyta na danej skoczni.
+function build(){
+  const ev=[...results.map(r=>({e:r,r:true})),...jumps.map(j=>({e:j,r:false}))].sort((a,b)=>a.e.ts-b.e.ts);
+  const per={};for(const x of ev)(per[x.e.nick]||(per[x.e.nick]=[])).push(x);
+  const comps={};const visits={};
+  for(const [nick,list] of Object.entries(per)){
+    let cur=null,lk="",lh="";const occ={};const vs=[];
+    for(const {e,r} of list){
+      let k=hk(e.hill),h=e.hill;if(!k){k=lk;h=lh}if(!k)continue;
+      const done=cur&&cur.res.some(x=>x.kind==="comp"&&isFinal(x));
+      const restart=cur&&k===cur.key&&done&&(!r||!isFinal(e));
+      if(!cur||k!==cur.key||restart){occ[k]=(occ[k]||0)+1;cur={nick,key:k,id:k+"#"+occ[k],hill:h,res:[],jmp:[],t0:e.ts,t1:e.ts,idx:vs.length};vs.push(cur)}
+      if(r){cur.res.push(e);cur.hill=e.hill}else{cur.jmp.push(e);if(!cur.res.length&&e.hill)cur.hill=e.hill}
+      cur.t1=e.ts;lk=k;lh=h;
+    }
+    visits[nick]=vs;
+    vs.forEach((v,i)=>{v.later=i<vs.length-1;const c=comps[v.id]||(comps[v.id]={id:v.id,hill:v.hill,p:{},idx:[],t0:v.t0});
+      c.p[nick]=analyze(v);c.idx.push(v.idx);c.t0=Math.min(c.t0,v.t0);if(v.res.length)c.hill=v.hill});
+  }
+  const list=Object.values(comps).sort((a,b)=>Math.min(...a.idx)-Math.min(...b.idx)||a.t0-b.t0);
+  list.forEach((c,i)=>{c.n=i+1;decide(c)});
+  return {list,visits};
+}
+
+// Wyniki jednego gracza w jednym konkursie: kwalifikacje i serie, z eksportu albo z odczytu ekranu
+function analyze(v){
+  const P={nick:v.nick,hill:v.hill,later:v.later,qual:null,s:{},jmp:v.jmp};
+  const used=new Set();
+  const take=d=>{const j=v.jmp.find(x=>!used.has(x)&&near(x.dist,d));if(j)used.add(j);return j||null};
+  const qr=v.res.filter(r=>r.kind==="qual").at(-1);
+  if(qr){const j=take(qr.jumps[0]);P.qual={d:qr.jumps[0],total:qr.total,place:qr.place,field:qr.field,j,exp:true}}
+  const cr=v.res.filter(r=>r.kind==="comp");
+  const byS={};for(const r of cr)if(!byS[r.series]||byS[r.series].ts<=r.ts)byS[r.series]=r;
+  const top=cr.reduce((m,r)=>!m||r.series>m.series||(r.series===m.series&&r.ts>=m.ts)?r:m,null);
+  if(top)for(let s=1;s<=top.series;s++){
+    const d=top.jumps[s-1],j=take(d),r=byS[s];
+    P.s[s]={d,total:r?r.total:(s===top.series?top.total:j?.total??null),place:r?r.place:null,field:r?r.field:null,j,exp:!!r,lplace:j?.place??null};
+  }
+  P.final=isFinal(top);
+  const rest=v.jmp.filter(j=>!used.has(j)).sort((a,b)=>a.ts-b.ts);
+  for(const j of rest.filter(j=>(j.dists?.length||1)>=2)){
+    const n=j.dists.length;
+    if(!P.s[n])P.s[n]={d:j.dist,total:j.total,place:null,field:null,j,exp:false,lplace:j.place};
+    if(!P.s[1]){const j1=rest.find(x=>(x.dists?.length||1)===1&&near(x.dist,j.dists[0]));
+      P.s[1]={d:j.dists[0],total:j1?.total??null,place:null,field:null,j:j1||null,exp:false,lplace:j1?.place??null};if(j1)used.add(j1)}
+  }
+  const ones=rest.filter(j=>(j.dists?.length||1)===1&&!used.has(j));
+  if(ones.length){
+    if(P.s[1]){if(!P.qual){const q=ones.at(-1);P.qual={d:q.dist,total:q.total,place:null,lplace:q.place,j:q,exp:false}}}
+    else{
+      const last=ones.at(-1);
+      if(ones.length>=2&&!P.qual){const q=ones.at(-2);P.qual={d:q.dist,total:q.total,place:null,lplace:q.place,j:q,exp:false}}
+      P.s[1]={d:last.dist,total:last.total,place:null,field:null,j:last,exp:false,lplace:last.place};
+    }
+  }
+  const ser=Object.keys(P.s).map(Number);
+  P.max=ser.length?Math.max(...ser):0;
+  P.total=P.max?P.s[P.max].total:null;
+  P.done=P.final||v.later;
+  P.dnq=P.done&&!P.max&&!!P.qual;
+  P.field=P.max?(P.s[P.max].field??null):(P.qual?.field??null);
+  P.place=P.max?(P.s[P.max].place??null):null;
+  return P;
+}
+function pts(P,s){const a=P.s[s];if(!a||a.total==null)return null;if(s===1)return a.total;const b=P.s[s-1];return b&&b.total!=null?a.total-b.total:null}
+function decide(c){
+  const ps=Object.values(c.p);c.winner=null;c.decided=false;
+  if(ps.length<2||!ps.every(p=>p.done))return;
+  const sc=p=>p.max?(p.total??0):0;
+  const sorted=ps.slice().sort((a,b)=>b.max-a.max||sc(b)-sc(a));
+  c.decided=true;
+  if(sc(sorted[0])===sc(sorted[1])&&sorted[0].max===sorted[1].max)c.winner="=";else c.winner=sorted[0].nick;
+}
+
+// ---------- belka, wiatr, 95% HS
+function gateInfo(j,hill){
+  if(!j)return "";const p=[];
+  const coach=j.gate_start!=null&&j.gate!=null&&j.gate<j.gate_start?j.gate_start-j.gate:0;
+  if(j.gate!=null){
+    let g=coach?`belka ${j.gate_start} → ${j.gate} (trener −${coach})`:`belka ${j.gate}`;
+    if(j.gate_pts!=null&&j.gate_pts!==0)g+=` ${sg(j.gate_pts)}`;
+    p.push(g);
+  }else if(j.gate_pts!=null)p.push(`belka ${sg(j.gate_pts)}`);
+  if(j.wind_pts!=null)p.push(`wiatr ${sg(j.wind_pts)}`);
+  if(j.boxes===false&&j.gate_pts==null&&j.wind_pts==null&&!coach)p.push("bez przeliczników");
+  if(coach){const hs=hsOf(hill||j.hill);const mn=hs?Math.round(hs*9.5)/10:null;
+    if(mn!=null&&j.dist!=null)p.push(j.dist>=mn?`95% HS osiągnięte (min. ${f1(mn)} m), bonus za belkę`:`poniżej 95% HS (min. ${f1(mn)} m), bez bonusu za belkę`)}
+  return p.join(" · ");
+}
+const meTag=n=>n&&n===ME?`<span class="me">TY</span>`:"";
+
+// ---------- widok
+let D={list:[],visits:{}};
+function currentId(){
+  const mine=ME&&D.visits[ME];
+  if(mine&&mine.length)return mine.at(-1).id;
+  let best=null,bt=-1;for(const vs of Object.values(D.visits)){const v=vs.at(-1);if(v&&v.t1>bt){bt=v.t1;best=v.id}}
+  return best;
+}
+function render(){
+  D=build();
+  const nicks=[...new Set([...results,...jumps].map(x=>x.nick))].sort((a,b)=>a===ME?-1:b===ME?1:a.localeCompare(b));
+  const N=Math.max(0,...[...results,...jumps].map(x=>x.wc||0));
+  // klasyfikacja łączna
+  const pts={},hills={};for(const n of nicks){pts[n]=0;hills[n]=(D.visits[n]||[]).length}
+  for(const c of D.list)if(c.winner&&c.winner!=="=")pts[c.winner]=(pts[c.winner]||0)+1;
+  const order=nicks.slice().sort((a,b)=>pts[b]-pts[a]||hills[b]-hills[a]);
+  $("standings").innerHTML=nicks.length?`<table><thead><tr><th>Msc</th><th class="l">Zawodnik</th><th>Skocznie</th><th>Pkt</th></tr></thead><tbody>${
+    order.map((n,i)=>`<tr class="${i===0&&order.length>1&&pts[n]>pts[order[1]]?"lead":""}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(n)}${meTag(n)}</td><td class="num">${hills[n]}${N?" / "+N:""}</td><td class="pts num big">${pts[n]}</td></tr>`).join("")}</tbody></table>`
+    :`<table><tbody><tr><td class="wait">Klasyfikacja pojawi się po pierwszym skoku.</td></tr></tbody></table>`;
+  // wybór konkursu
+  if(!D.list.length){$("compno").textContent="Konkurs";$("hill").textContent="Czekam na pierwszy wynik";$("kind").textContent="Po wylądowaniu wynik pojawi się sam";
+    ["duel","table","ticker","comps","tabs"].forEach(id=>$(id).innerHTML="");$("tabcap").textContent="";$("legend").textContent="";$("duelcap").hidden=true;
+    $("prev").disabled=$("next").disabled=true;$("backnow").hidden=true;status();return}
+  $("duelcap").hidden=false;
+  const curId=currentId();
+  if(follow||!D.list.some(c=>c.id===sel))sel=curId;
+  const C=D.list.find(c=>c.id===sel);const ci=D.list.indexOf(C);
+  $("prev").disabled=ci<=0;$("next").disabled=ci>=D.list.length-1;
+  $("backnow").hidden=sel===curId;
+  $("compno").textContent=`Konkurs ${C.n}${N?" z "+N:""}`;
+  $("hill").textContent=C.hill||"Skocznia";
+  const st=nicks.map(n=>{const P=C.p[n];if(!P)return `${n}: jeszcze nie skakał`;if(P.dnq)return `${n}: bez awansu z kwalifikacji`;
+    if(P.done)return `${n}: zakończył`;return `${n}: ${P.max?P.max+". seria":P.qual?"kwalifikacje":"skacze"}`});
+  $("kind").textContent=st.join(" · ");
+  // pojedynek
+  $("duelcap").textContent=C.decided?(C.winner==="="?"TEN KONKURS · REMIS":"TEN KONKURS · ROZSTRZYGNIĘTY"):"TEN KONKURS";
+  $("duel").innerHTML=`<div class="duel">${nicks.map(n=>{const P=C.p[n];
+    if(!P)return `<div class="pc"><div class="nm">${esc(n)}${meTag(n)}</div><div class="tot">–</div><div class="sub">jeszcze nie skakał na tej skoczni</div></div>`;
+    const win=C.winner===n;
+    const plc=P.place?`${P.place}. w stawce${P.field?" "+P.field:""}`:(P.max&&P.s[P.max].lplace?`${P.s[P.max].lplace}. po lądowaniu*`:"");
+    const label=win?"WYGRYWA KONKURS · +1 PKT":P.dnq?"BEZ AWANSU":P.done?"ZAKOŃCZYŁ":"SKACZE TERAZ";
+    return `<div class="pc${win?" win":""}"><div class="nm">${esc(n)}${meTag(n)}</div><div class="tot num">${P.max?f1(P.total):(P.qual?f1(P.qual.total):"–")}</div>
+      <div class="sub">${P.max?`po ${P.max}. serii`:P.qual?"kwalifikacje":""}${plc?" · "+plc:""}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>`;
+  // zakładki serii
+  const anyQ=nicks.some(n=>C.p[n]?.qual);const mS=Math.max(0,...nicks.map(n=>C.p[n]?.max||0));
+  const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
+  if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
+  $("tabs").innerHTML=tabs.map(t=>`<button role="tab" type="button" data-t="${t.id}" aria-selected="${t.id===tab}">${t.label}</button>`).join("");
+  renderTable(C,nicks,tab);
+  // skoki na żywo w tym konkursie
+  const lj=nicks.flatMap(n=>C.p[n]?.jmp||[]).sort((a,b)=>b.ts-a.ts).slice(0,4);
+  $("ticker").innerHTML=lj.length?`<div class="cap">OSTATNIE SKOKI (ODCZYT Z EKRANU)</div><table><tbody>${
+    lj.map(j=>`<tr><td class="rk num">${j.place?j.place+".":"–"}</td><td class="l nm">${esc(j.nick)}${meTag(j.nick)}<small>${esc(gateInfo(j,C.hill)||"–")}</small></td><td class="num">${fd(j.dist)} m</td><td class="pts num">${f1(j.total)}</td></tr>`).join("")}</tbody></table>`:"";
+  // lista konkursów
+  $("comps").innerHTML=`<table><thead><tr><th>Nr</th><th class="l">Skocznia</th><th class="l">Wynik</th></tr></thead><tbody>${
+    D.list.slice().reverse().map(c=>{const r=nicks.filter(n=>c.p[n]).map(n=>`${esc(n)} ${c.p[n].dnq?"DNQ":f1(c.p[n].total)}`).join(" – ");
+      const w=c.winner&&c.winner!=="="?`<span class="w">${esc(c.winner)} +1</span>`:c.winner==="="?`<span class="w">remis</span>`:"";
+      return `<tr class="click${c.id===sel?" sel":""}" data-c="${esc(c.id)}"><td class="rk num">${c.n}.</td><td class="l nm">${esc(c.hill)}</td><td class="l"><small>${r||"–"}</small>${w}</td></tr>`}).join("")}</tbody></table>`;
+  status();
+}
+function renderTable(C,nicks,t){
+  if(!t){$("table").innerHTML="";$("tabcap").textContent="";$("legend").textContent="";return}
+  const players=nicks.filter(n=>C.p[n]);
+  let rows=[];
+  if(t==="q"){
+    $("tabcap").textContent="KWALIFIKACJE · "+C.hill;
+    rows=players.map(n=>{const q=C.p[n].qual;return q?{n,d:q.d,p:q.total,plc:q.place?`${q.place}. w stawce${q.field?" "+q.field:""}`:(q.lplace?`${q.lplace}. po lądowaniu*`:""),j:q.j}:{n}});
+  }else if(t==="w"){
+    $("tabcap").textContent="WYNIK · "+C.hill;
+    rows=players.map(n=>{const P=C.p[n];if(!P.max)return {n,dnq:P.dnq};
+      return {n,dd:Object.keys(P.s).map(Number).sort().map(s=>P.s[s].d),p:P.total,max:P.max,plc:P.place?`${P.place}. w stawce${P.field?" "+P.field:""}`:(P.s[P.max].lplace?`${P.s[P.max].lplace}. po lądowaniu*`:"")}});
+  }else{
+    const s=+t.slice(1);$("tabcap").textContent=`${s}. SERIA · `+C.hill;
+    rows=players.map(n=>{const a=C.p[n].s[s];return a?{n,d:a.d,p:pts(C.p[n],s),plc:a.place?`${a.place}. w stawce${a.field?" "+a.field:""}`:(a.lplace?`${a.lplace}. po lądowaniu*`:""),j:a.j}:{n}});
+  }
+  rows.sort((a,b)=>(b.max||0)-(a.max||0)||(b.p??-1e9)-(a.p??-1e9));
+  const top=rows[0]?.p;
+  $("table").innerHTML=`<table><thead><tr><th>Msc</th><th class="l">Zawodnik</th><th>${t==="w"?"Serie":"Odl."}</th><th>${t==="w"?"Nota":"Pkt"}</th><th class="hide-s">Strata</th></tr></thead><tbody>${
+    rows.map((r,i)=>r.p==null&&!r.dd?`<tr><td></td><td class="l nm">${esc(r.n)}${meTag(r.n)}</td><td class="wait" colspan="3">${r.dnq?"bez awansu z kwalifikacji":"jeszcze nie skakał"}</td></tr>`:
+    `<tr class="${i===0&&rows.length>1?"lead":""}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(r.n)}${meTag(r.n)}<small>${esc(r.plc||"")}</small></td>
+     <td class="num">${r.dd?r.dd.map(fd).join("<br>"):fd(r.d)+" m"}${r.j?`<small>${esc(gateInfo(r.j,C.hill))}</small>`:""}</td><td class="pts num">${f1(r.p)}</td>
+     <td class="num hide-s">${i&&top!=null&&r.p!=null&&(t!=="w"||r.max===rows[0].max)?"−"+f1(top-r.p):""}</td></tr>`).join("")}</tbody></table>`;
+  $("legend").textContent=t==="w"?"Nota łączna. Wygrywa wyższa nota po ostatniej serii; za wygrany konkurs 1 pkt do klasyfikacji łącznej."
+    :"Pkt: nota za skok w tej serii. * Miejsce zaraz po lądowaniu może jeszcze spaść; dokładne miejsce pokaże „Eksportuj statystyki”.";
+}
+function status(){
+  const live=$("live");live.className="live"+(connected?" on":"");
+  const t=Math.max(0,...[...results,...jumps].map(x=>x.ts));const s=t?Math.max(0,Math.round(Date.now()/1000-t)):null;
+  $("ago").textContent=!connected?"łączenie…":s==null?"na żywo":`na żywo · ${s<60?s+" s":s<3600?Math.floor(s/60)+" min":Math.floor(s/3600)+" h"} temu`;
+  $("conn").textContent=connected?"Połączono z serwerem":"Brak połączenia, ponawiam…";$("conn").className=connected?"":"bad";
+}
+setInterval(status,5000);
+
+$("tabs").addEventListener("click",e=>{const b=e.target.closest("button[data-t]");if(!b)return;tab=b.dataset.t;userTab=tab!==$("tabs").lastElementChild?.dataset.t;render()});
+function go(id){sel=id;follow=id===currentId();userTab=false;render();scrollTo({top:0,behavior:"smooth"})}
+$("prev").addEventListener("click",()=>{const i=D.list.findIndex(c=>c.id===sel);if(i>0)go(D.list[i-1].id)});
+$("next").addEventListener("click",()=>{const i=D.list.findIndex(c=>c.id===sel);if(i<D.list.length-1)go(D.list[i+1].id)});
+$("backnow").addEventListener("click",()=>{follow=true;userTab=false;render()});
+$("comps").addEventListener("click",e=>{const r=e.target.closest("tr[data-c]");if(r)go(r.dataset.c)});
+$("setup").addEventListener("submit",e=>{e.preventDefault();const v=$("room").value.trim();if(!v)return;ROOM=v;start()});
+$("change").addEventListener("click",()=>{if(es)es.close();$("foot").hidden=true;$("setup").hidden=false;$("room").value=ROOM;$("room").focus()});
+$("reset").addEventListener("click",()=>{const b=$("reset");
+  if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Na pewno? Kliknij jeszcze raz";setTimeout(()=>{b.dataset.sure="";b.textContent="Wyczyść tablicę"},4000);return}
+  resetAt=Math.floor(Date.now()/1000);results=[];jumps=[];save();b.dataset.sure="";b.textContent="Wyczyść tablicę";render()});
+
+function start(){
+  store.set("dsj4live:room",ROOM);if(ME)store.set("dsj4live:me",ME);
+  $("roomcode").textContent=ROOM;$("setup").hidden=true;$("foot").hidden=false;
+  load();render();connect();
+}
+if(ROOM)start();else{render();$("setup").hidden=false;$("hill").textContent="Wyniki na żywo";$("kind").textContent="Wpisz kod pokoju"}
+}
+</script>
+</body>
+</html>
