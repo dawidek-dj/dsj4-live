@@ -416,9 +416,12 @@ function needDist(need,H,run){
   const v=run?.wind_ms;const out={zero:one(0)};
   if(v&&H.tail)out.tail=one(+(H.tail*v));if(v&&H.head)out.head=one(-(H.head*v));
   out.v=v;return out}
-function needTxt(nd){if(!nd)return "";const m=x=>`${Math.max(0,x).toFixed(1)} m`;
-  let t=`ok. ${m(nd.zero)} bez wiatru`;if(nd.tail!=null)t+=` · ${m(nd.tail)} przy ${nd.v} m/s w plecy`;if(nd.head!=null)t+=` · ${m(nd.head)} przy ${nd.v} m/s pod narty`;
-  return t+` (noty sędziów ${JUDGES} pkt)`}
+function needTxt(nd,run){if(!nd)return "";const m=x=>`${Math.max(0,x).toFixed(1)} m`;
+  const dir=run?.wind_dir;
+  if(dir==="tail"&&nd.tail!=null)return `ok. <b>${m(nd.tail)}</b> (wiatr ${nd.v} m/s w plecy; bez wiatru ${m(nd.zero)}) · noty sędziów ${JUDGES} pkt`;
+  if(dir==="head"&&nd.head!=null)return `ok. <b>${m(nd.head)}</b> (wiatr ${nd.v} m/s pod narty; bez wiatru ${m(nd.zero)}) · noty sędziów ${JUDGES} pkt`;
+  let t=`ok. ${m(nd.zero)} bez wiatru`;if(nd.tail!=null)t+=` · ${m(nd.tail)} przy wietrze w plecy`;if(nd.head!=null)t+=` · ${m(nd.head)} przy wietrze pod narty`;
+  return t+` · noty sędziów ${JUDGES} pkt`}
 function beatBox(C,nicks){
   const box=$("beat");box.innerHTML="";const out=[];
   const H=hillData(C.hill);
@@ -431,11 +434,11 @@ function beatBox(C,nicks){
     const rivals=nicks.filter(r=>r!==n&&C.p[r]);
     let head="",lines=[];
     if(run){const c=run.gate_start!=null&&run.gate!=null&&run.gate<run.gate_start;
-      head=`${esc(n)} ruszył z belki ${run.gate??"?"}${c?` (trener: z ${run.gate_start}, −${run.gate_start-run.gate})`:""}${run.wind_ms!=null?` · wiatr ${run.wind_ms} m/s`:""}`}
+      head=`${esc(n)} ruszył z belki ${run.gate??"?"}${c?` (trener: z ${run.gate_start}, −${run.gate_start-run.gate})`:""}${run.wind_ms!=null?` · wiatr ${run.wind_ms} m/s ${run.wind_dir==="tail"?"w plecy":run.wind_dir==="head"?"pod narty":`(kierunek: program się uczy, ${run.wind_n||0} wzorców)`}`:""}`}
     for(const r of rivals){const R=C.p[r];
       if(R.done&&R.max&&R.max<=mineSer){
         const need=R.total-base+0.1;
-        lines.push(`Do pokonania: ${esc(r)} ${f1(R.total)} pkt. ${n===ME?"Potrzebujesz":esc(n)+" potrzebuje"} ${f1(need)} pkt za skok`+(H?`: ${needTxt(needDist(need,H,run))}`:`. Odległość pokażę po odczycie danych skoczni z ekranu „Następne zawody”.`));
+        lines.push(`Do pokonania: ${esc(r)} ${f1(R.total)} pkt. ${n===ME?"Potrzebujesz":esc(n)+" potrzebuje"} ${f1(need)} pkt za skok`+(H?`: ${needTxt(needDist(need,H,run),run)}`:`. Odległość pokażę po odczycie danych skoczni z ekranu „Następne zawody”.`));
       }else if(R.max&&P?.max){const s=Math.min(R.max,P.max);const d=(P.s[s]?.total??0)-(R.s[s]?.total??0);
         lines.push(`Po ${s}. serii ${esc(n)} ${d>=0?"prowadzi":"traci"} ${f1(Math.abs(d))} pkt do ${esc(r)}`)}
     }
