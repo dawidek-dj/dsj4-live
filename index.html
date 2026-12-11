@@ -113,6 +113,9 @@ tr.sel td{background:var(--hl)}
 <div id="ticker"></div>
 <div class="cap">WSZYSTKIE KONKURSY</div>
 <div id="comps"></div>
+<div class="cap">SESJA: ZAPIS I KOPIE</div>
+<div id="session"></div>
+<input type="file" id="loadfile" accept=".json,application/json" hidden>
 
 <style>
 .panel{background:var(--card);border-radius:12px;padding:12px 14px;margin-top:10px;display:grid;gap:8px}
@@ -158,23 +161,36 @@ const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},se
 const SERVER=(qs.get("serwer")||"https://ntfy.sh").replace(/\/$/,"");
 let ROOM=(qs.get("pokoj")||INJ_ROOM||store.get("dsj4live:room")||"").trim();
 let ME=qs.get("ja")||INJ_ME||store.get("dsj4live:me")||"";
-let results=[],jumps=[],ctrl=[],imgs={},resetAt=0,es=null,connected=false;
+let results=[],jumps=[],ctrl=[],runs=[],imgs={},resetAt=0,ADM="",es=null,connected=false;
+const JUDGES=54;   // zakładana suma not sędziów (3 x 18) do liczenia odległości
 let sel=null,follow=true,tab=null,userTab=false,editing=null;
 const seen=new Set();let openedAt=0;
 
 // ---------- zapis lokalny (wspólny dla kart przeglądarki)
 const KEY=()=>"dsj4live:data:"+ROOM;
-function load(){try{const d=JSON.parse(store.get(KEY())||"{}");results=d.results||[];jumps=d.jumps||[];ctrl=d.ctrl||[];imgs=d.imgs||{};resetAt=d.resetAt||0}catch(e){results=[];jumps=[];ctrl=[];imgs={};resetAt=0}
+function load(){try{const d=JSON.parse(store.get(KEY())||"{}");results=d.results||[];jumps=d.jumps||[];ctrl=d.ctrl||[];runs=d.runs||[];imgs=d.imgs||{};ADM=d.adm||ADM}catch(e){results=[];jumps=[];ctrl=[];runs=[];imgs={}}
   applyReset()}
+function dataObj(){return {results,jumps,ctrl,runs:runs.slice(-60),imgs,adm:ADM}}
 function save(){
   let other={};try{other=JSON.parse(store.get(KEY())||"{}")}catch(e){}
-  resetAt=Math.max(resetAt,other.resetAt||0);applyReset();
-  store.set(KEY(),JSON.stringify({results:results.slice(-800),jumps:jumps.slice(-800),ctrl:ctrl.slice(-400),imgs,resetAt}));
+  for(const c of other.ctrl||[])if(!ctrl.some(x=>x.uid===c.uid))ctrl.push(c);   // inna karta mogła dostać reset
+  ctrl.sort((a,b)=>a.ts-b.ts);applyReset();
+  store.set(KEY(),JSON.stringify({results:results.slice(-1500),jumps:jumps.slice(-1500),ctrl:ctrl.slice(-600),runs:runs.slice(-60),imgs,adm:ADM}));
+  snapshot(false);
 }
+// reset: admin albo gracz, któremu admin na to pozwolił; "restore" przywraca stan sprzed resetu
+function canReset(by){const A=adminName();if(!A||by===A)return true;
+  const p=ctrl.filter(c=>c.t==="perm"&&c.nick===by&&c.by===A).at(-1);return !!(p&&p.reset)}
+function computeReset(){let R=0;const A=adminName();
+  for(const c of ctrl.slice().sort((a,b)=>a.ts-b.ts)){if(c.t==="reset"&&canReset(c.by))R=c.ts;if(c.t==="restore"&&(!A||c.by===A))R=c.reset_to||0}
+  return R}
+let lastR=null;
 function applyReset(){
-  for(const c of ctrl)if(c.t==="reset"&&c.by===adminName())resetAt=Math.max(resetAt,c.ts);
-  results=results.filter(r=>r.ts>=resetAt);jumps=jumps.filter(j=>j.ts>=resetAt);
-  ctrl=ctrl.filter(c=>c.t==="reset"||c.ts>=resetAt);
+  const R=computeReset();
+  if(lastR!==null&&R>lastR)snapshot(true);   // kopia tuż przed wyczyszczeniem
+  lastR=R;resetAt=R;
+  results=results.filter(r=>r.ts>=resetAt);jumps=jumps.filter(j=>j.ts>=resetAt);runs=runs.filter(r=>r.ts>=resetAt);
+  ctrl=ctrl.filter(c=>["reset","restore","perm","hill"].includes(c.t)||c.ts>=resetAt);
 }
 addEventListener("storage",e=>{if(e.key===KEY()){load();render()}});
 
@@ -183,11 +199,13 @@ function add(d,fromServer){
   if(!d||d.v!==1||!d.uid)return false;
   if(fromServer)seen.add(d.uid);
   if(d.t==="arch"){let any=false;for(const x of d.items||[])any=add(x,fromServer)||any;return any}
-  if(d.t!=="reset"&&d.ts<resetAt)return false;
-  const L=d.t==="jump"?jumps:(d.t?ctrl:results);
+  if(d.adm)ADM=d.adm;
+  const keep=["reset","restore","perm","hill"].includes(d.t);
+  if(!keep&&d.ts<resetAt)return false;
+  const L=d.t==="jump"?jumps:d.t==="run"?runs:(d.t?ctrl:results);
   if(L.some(x=>x.uid===d.uid))return false;
   L.push(d);L.sort((a,b)=>a.ts-b.ts);
-  if(d.t==="reset")applyReset();
+  if(d.t==="reset"||d.t==="restore"||d.t==="perm")applyReset();
   return true;
 }
 let pending=null;
@@ -204,7 +222,7 @@ function connect(){
 }
 function uid(){return "b"+Math.random().toString(36).slice(2,12)}
 async function pub(obj){
-  obj.v=1;obj.uid=obj.uid||uid();obj.ts=obj.ts||Math.floor(Date.now()/1000);
+  obj.v=1;obj.uid=obj.uid||uid();obj.ts=obj.ts||Math.floor(Date.now()/1000);if(ADM)obj.adm=ADM;
   add(obj,false);save();render();
   try{await fetch(SERVER+"/",{method:"POST",body:JSON.stringify({topic:ROOM,title:"dsj4-live",message:JSON.stringify(obj)})})}catch(e){}
 }
@@ -215,7 +233,7 @@ function hk(h){const f=fold(h);const hs=(f.match(/(?:hs|k)\s?(\d{2,3})/)||[])[1]
 function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
 const isFinal=r=>r&&(r.final===true||/koncow|final/.test(fold(r.file)));
 const near=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.06;
-function adminName(){if(qs.get("admin"))return qs.get("admin");let a="";for(const x of [...results,...jumps].sort((p,q)=>p.ts-q.ts))if(x.adm)a=x.adm;return a}
+function adminName(){if(qs.get("admin"))return qs.get("admin");return ADM||""}
 const isAdmin=()=>!!ME&&ME===adminName();
 
 function build(){
@@ -236,7 +254,8 @@ function build(){
     vs.forEach((v,i)=>{v.later=i<vs.length-1;const c=comps[v.id]||(comps[v.id]={id:v.id,hill:v.hill,p:{},idx:[],t0:v.t0,v:{}});
       c.v[nick]=v;c.idx.push(v.idx);c.t0=Math.min(c.t0,v.t0);if(v.res.length)c.hill=v.hill});
   }
-  const list=Object.values(comps).sort((a,b)=>Math.min(...a.idx)-Math.min(...b.idx)||a.t0-b.t0);
+  const A=adminName();const gone=new Set(ctrl.filter(c=>c.t==="del"&&(!A||c.by===A)).map(c=>c.comp));
+  const list=Object.values(comps).filter(c=>!gone.has(c.id)).sort((a,b)=>Math.min(...a.idx)-Math.min(...b.idx)||a.t0-b.t0);
   list.forEach((c,i)=>{c.n=i+1;for(const [n,v] of Object.entries(c.v)){c.p[n]=analyze(v,c.id);for(const j of v.jmp){j._c=c.n;j._cid=c.id;j._hill=c.hill}}decide(c)});
   return {list,visits};
 }
@@ -379,21 +398,48 @@ function render(){
       return `<tr class="click${c.id===sel?" sel":""}" data-c="${esc(c.id)}"><td class="rk num">${c.n}.</td><td class="l nm">${esc(c.hill)}</td><td class="l"><small>${r||"–"}</small>${w}</td></tr>`}).join("")}</tbody></table>`;
   status();
 }
+// dane skoczni (z ekranu "Następne zawody"): HS, K, wartość metra, przeliczniki wiatru
+function hillData(hill){const k=hk(hill);let h=null;for(const c of ctrl)if(c.t==="hill"&&hk(c.hill)===k)h=c;return h}
+// skoczek, który właśnie ruszył z belki (start nowszy niż jego ostatni skok)
+function activeRun(n){const r=runs.filter(x=>x.nick===n).at(-1);if(!r)return null;
+  const lastJ=Math.max(0,...jumps.filter(j=>j.nick===n).map(j=>j.ts),...results.filter(x=>x.nick===n).map(x=>x.ts));
+  if(r.ts<=lastJ||Date.now()/1000-r.ts>90)return null;return r}
+function runHill(n,r){let h=null;for(const c of ctrl)if(c.t==="hill"&&c.nick===n&&c.ts<=r.ts)h=c;return h}
+// ile metrów potrzeba na "need" punktów za skok
+function distFor(need,H,gatePts,windPts){const base=H.k>=170?120:60;return H.k+(need-base-JUDGES-(gatePts||0)-(windPts||0))/H.mv}
+function needDist(need,H,run){
+  if(!H||!H.k||!H.mv)return null;
+  const coach=run&&run.gate_start!=null&&run.gate!=null&&run.gate<run.gate_start;
+  const gp=run?.gate_pts||0;const mn=H.hs?Math.round(H.hs*9.5)/10:null;
+  const one=wp=>{let d=distFor(need,H,gp,wp);
+    if(coach&&gp>0&&mn!=null&&d<mn){const dNo=distFor(need,H,0,wp);d=Math.min(dNo,mn)}return d};
+  const v=run?.wind_ms;const out={zero:one(0)};
+  if(v&&H.tail)out.tail=one(+(H.tail*v));if(v&&H.head)out.head=one(-(H.head*v));
+  out.v=v;return out}
+function needTxt(nd){if(!nd)return "";const m=x=>`${Math.max(0,x).toFixed(1)} m`;
+  let t=`ok. ${m(nd.zero)} bez wiatru`;if(nd.tail!=null)t+=` · ${m(nd.tail)} przy ${nd.v} m/s w plecy`;if(nd.head!=null)t+=` · ${m(nd.head)} przy ${nd.v} m/s pod narty`;
+  return t+` (noty sędziów ${JUDGES} pkt)`}
 function beatBox(C,nicks){
-  const box=$("beat");box.innerHTML="";
-  if(!ME||!C.p[ME]||C.p[ME].done)return;
-  const me=C.p[ME];const rivals=nicks.filter(n=>n!==ME&&C.p[n]);if(!rivals.length)return;
-  const out=[];
-  for(const r of rivals){const R=C.p[r];
-    if(R.done&&R.max){
-      const s=me.max+1,base=me.max?me.total??0:0;
-      if(me.max>=R.max){out.push(`<b>${esc(r)}: ${f1(R.total)} pkt</b><span>Prowadzisz ${f1((me.total??0)-R.total)} pkt, ale konkurs jeszcze trwa.</span>`);continue}
-      const need=R.total-base;
-      out.push(`<b>Do pokonania: ${esc(r)} ${f1(R.total)} pkt</b><span>W ${s}. serii potrzebujesz więcej niż ${f1(need)} pkt.</span>`);
-    }else if(R.max&&me.max){
-      const s=Math.min(R.max,me.max);const d=(me.s[s]?.total??0)-(R.s[s]?.total??0);
-      out.push(`<b>Po ${s}. serii: ${d>=0?"prowadzisz":"tracisz"} ${f1(Math.abs(d))} pkt do ${esc(r)}</b><span>Rywal: ${R.done?"zakończył":R.max+". seria"}.</span>`);
+  const box=$("beat");box.innerHTML="";const out=[];
+  const H=hillData(C.hill);
+  for(const n of nicks){
+    const P=C.p[n];if(P&&P.done)continue;
+    const run=activeRun(n);const runH=run&&runHill(n,run);
+    if(run&&runH&&hk(runH.hill)!==hk(C.hill))continue;           // skacze na innej skoczni
+    if(!P&&(!run||!runH))continue;
+    const mineSer=(P?.max||0)+1,base=P?.max?(P.total??0):0;
+    const rivals=nicks.filter(r=>r!==n&&C.p[r]);
+    let head="",lines=[];
+    if(run){const c=run.gate_start!=null&&run.gate!=null&&run.gate<run.gate_start;
+      head=`${esc(n)} ruszył z belki ${run.gate??"?"}${c?` (trener: z ${run.gate_start}, −${run.gate_start-run.gate})`:""}${run.wind_ms!=null?` · wiatr ${run.wind_ms} m/s`:""}`}
+    for(const r of rivals){const R=C.p[r];
+      if(R.done&&R.max&&R.max<=mineSer){
+        const need=R.total-base+0.1;
+        lines.push(`Do pokonania: ${esc(r)} ${f1(R.total)} pkt. ${n===ME?"Potrzebujesz":esc(n)+" potrzebuje"} ${f1(need)} pkt za skok`+(H?`: ${needTxt(needDist(need,H,run))}`:`. Odległość pokażę po odczycie danych skoczni z ekranu „Następne zawody”.`));
+      }else if(R.max&&P?.max){const s=Math.min(R.max,P.max);const d=(P.s[s]?.total??0)-(R.s[s]?.total??0);
+        lines.push(`Po ${s}. serii ${esc(n)} ${d>=0?"prowadzi":"traci"} ${f1(Math.abs(d))} pkt do ${esc(r)}`)}
     }
+    if(head||lines.length)out.push(`<b>${head||esc(n)}</b>${lines.map(l=>`<span>${l}</span>`).join("")}`);
   }
   if(out.length)box.innerHTML=`<div class="beat">${out.join("")}</div>`;
 }
@@ -451,16 +497,20 @@ function renderEditor(C){
 function adminPanel(nicks){
   const box=$("admin");
   $("adminlbl").textContent=adminName()?`Admin: ${adminName()}${isAdmin()?" (Ty)":""}`:"";
-  if(!isAdmin()){box.innerHTML="";return}
+  sessionPanel();
+  if(!isAdmin()){box.innerHTML=ME&&permReset(ME)?`<div class="panel"><span class="legend">Admin pozwolił Ci czyścić tablicę.</span><div class="rowb"><button type="button" class="plain red" id="newseason">Nowy Puchar Świata: wyczyść tablicę u wszystkich</button></div></div>`:"";return}
   const G=grants();
   const open=ctrl.filter(c=>c.t==="req").filter(r=>{const key=r.nick+"|"+r.comp;
     const answered=ctrl.some(c=>(c.t==="grant"||c.t==="deny")&&c.nick===r.nick&&c.comp===r.comp&&c.ts>=r.ts);return !answered});
   const seenKey=new Set();const list=open.filter(r=>{const k=r.nick+"|"+r.comp;if(seenKey.has(k))return false;seenKey.add(k);return true});
   const compName=id=>{const c=D.list.find(x=>x.id===id);return c?`konkurs ${c.n} (${c.hill})`:id};
+  const others=nicks.filter(n=>n!==ME);
   box.innerHTML=`<div class="panel"><h3>Panel admina</h3>${list.length?list.map(r=>`<div class="rowb"><span><b>${esc(r.nick)}</b> prosi o poprawkę: ${esc(compName(r.comp))}</span>
     <button type="button" class="plain go" data-grant="${esc(r.nick)}|${esc(r.comp)}">Zezwól</button><button type="button" class="plain" data-deny="${esc(r.nick)}|${esc(r.comp)}">Odrzuć</button></div>`).join(""):`<span class="legend">Brak próśb o poprawki. Swoje i cudze wyniki poprawiasz przyciskiem ✎ w tabeli serii.</span>`}
-    <div class="rowb"><button type="button" class="plain red" id="newseason">Nowy Puchar Świata: wyczyść tablicę u obu</button></div></div>`;
+    ${others.map(n=>`<label class="rowb" style="font-weight:400"><input type="checkbox" data-perm="${esc(n)}" ${permReset(n)?"checked":""} style="width:auto;min-height:0"> Pozwól graczowi <b>${esc(n)}</b> czyścić tablicę</label>`).join("")}
+    <div class="rowb"><button type="button" class="plain" id="delcomp">Usuń wybrany konkurs z tablicy</button></div></div>`;
 }
+function permReset(n){const A=adminName();const p=ctrl.filter(c=>c.t==="perm"&&c.nick===n&&c.by===A).at(-1);return !!(p&&p.reset)}
 function whoSelect(nicks){
   const s=$("who");const opts=[""].concat(nicks);if(ME&&!opts.includes(ME))opts.push(ME);
   const html=opts.map(n=>`<option value="${esc(n)}"${n===ME?" selected":""}>${n?esc(n):"(wybierz)"}</option>`).join("");
@@ -495,8 +545,53 @@ async function archive(){
     for(const x of missing){if(JSON.stringify(pack.concat([x])).length>3500)await flush();pack.push(x)}
     await flush();
   }
-  const rs=ctrl.filter(c=>c.t==="reset"&&!seen.has(c.uid));
-  for(const r of rs){try{await fetch(SERVER+"/",{method:"POST",body:JSON.stringify({topic:ROOM,title:"dsj4-live",message:JSON.stringify(r)})})}catch(e){}seen.add(r.uid)}
+  const glob=ctrl.filter(c=>["reset","restore","perm","del","hill"].includes(c.t)&&!seen.has(c.uid));
+  if(glob.length)await sendBundles(glob);
+}
+
+// ---------- zapis sesji do pliku, wczytanie, kopie zapasowe w przeglądarce
+const SNAP=()=>"dsj4live:snap:"+ROOM;
+let lastSnap=0;
+function snapshot(force){
+  if(!ROOM)return;const now=Date.now();if(!force&&now-lastSnap<10*60*1000)return;
+  if(!results.length&&!jumps.length)return;
+  let list=[];try{list=JSON.parse(store.get(SNAP())||"[]")}catch(e){}
+  const sig=results.length+"/"+jumps.length+"/"+ctrl.length;if(list[0]&&list[0].sig===sig)return;
+  list.unshift({at:now,sig,data:{results,jumps,ctrl:ctrl.filter(c=>c.t!=="reset"&&c.t!=="restore")}});list=list.slice(0,6);
+  store.set(SNAP(),JSON.stringify(list));lastSnap=now;
+}
+function fileName(){const d=new Date(),p=x=>String(x).padStart(2,"0");return `DSJ4-sesja-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`}
+function download(obj,name){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(obj)],{type:"application/json"}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+async function importData(d,label){
+  const items=[...(d.results||[]),...(d.jumps||[]),...(d.ctrl||[]).filter(c=>c.t!=="reset"&&c.t!=="restore")];
+  if(isAdmin()){
+    const oldest=Math.min(...items.map(x=>x.ts).filter(Boolean));
+    if(oldest<resetAt)await pub({t:"restore",reset_to:oldest-1,by:ME});
+    for(const x of items)add(x,false);save();render();
+    await sendBundles(items);
+    $("sessmsg").textContent=`Wczytano ${label} i wysłano do wszystkich graczy.`;
+  }else{
+    for(const x of items)add(x,false);save();render();
+    $("sessmsg").textContent=`Wczytano ${label} na tym urządzeniu. Żeby trafiło do wszystkich, wyślij plik adminowi.`;
+  }
+}
+function sessionPanel(){
+  let list=[];try{list=JSON.parse(store.get(SNAP())||"[]")}catch(e){}
+  const t=x=>new Date(x).toLocaleString("pl-PL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+  $("session").innerHTML=`<div class="panel"><div class="rowb"><button type="button" class="plain go" id="savefile">Zapisz sesję do pliku</button>
+    <button type="button" class="plain" id="loadbtn">Wczytaj sesję z pliku</button></div>
+    <span class="legend">Tablica sama robi kopię co 10 minut i tuż przed każdym wyczyszczeniem.${isAdmin()?" Przywrócenie kopii wraca u wszystkich graczy.":""}</span>
+    ${list.map((k,i)=>`<div class="rowb"><span>Kopia z ${t(k.at)} · wyniki: ${k.data.results.length+k.data.jumps.length}</span><button type="button" class="plain" data-snapdl="${i}">Pobierz</button>${isAdmin()?`<button type="button" class="plain" data-snapre="${i}">Przywróć</button>`:""}</div>`).join("")}
+    <span class="legend" id="sessmsg"></span></div>`;
+}
+async function sendBundles(items){
+  let pack=[];
+  const flush=async()=>{if(!pack.length)return;const o={v:1,t:"arch",uid:"a"+Math.random().toString(36).slice(2,10),ts:Math.floor(Date.now()/1000),items:pack};pack=[];
+    try{await fetch(SERVER+"/",{method:"POST",body:JSON.stringify({topic:ROOM,title:"dsj4-live",message:JSON.stringify(o)})})}catch(e){}
+    for(const x of o.items)seen.add(x.uid);await new Promise(r=>setTimeout(r,1200))};
+  for(const x0 of items){const x={...x0};delete x.raw;for(const k of Object.keys(x))if(k[0]==="_")delete x[k];
+    if(JSON.stringify(pack.concat([x])).length>3500)await flush();pack.push(x)}
+  await flush();
 }
 
 // ---------- obsługa kliknięć
@@ -521,10 +616,26 @@ $("admin").addEventListener("click",e=>{
   const g=e.target.closest("[data-grant]"),d=e.target.closest("[data-deny]");
   if(g){const [n,c]=g.dataset.grant.split("|");pub({t:"grant",nick:n,comp:c,by:ME})}
   if(d){const [n,c]=d.dataset.deny.split("|");pub({t:"deny",nick:n,comp:c,by:ME})}
+  const pm=e.target.closest("[data-perm]");
+  if(pm){pub({t:"perm",nick:pm.dataset.perm,reset:pm.checked,by:ME});return}
+  if(e.target.id==="delcomp"){const b=e.target;const C=D.list.find(c=>c.id===sel);if(!C)return;
+    if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent=`Usunąć konkurs ${C.n} (${C.hill})? Kliknij jeszcze raz`;setTimeout(()=>{b.dataset.sure="";b.textContent="Usuń wybrany konkurs z tablicy"},5000);return}
+    snapshot(true);pub({t:"del",comp:C.id,by:ME});follow=true;return}
   if(e.target.id==="newseason"){const b=e.target;
     if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent="Na pewno? Wyniki znikną u obu graczy. Kliknij jeszcze raz";setTimeout(()=>{b.dataset.sure="";b.textContent="Nowy Puchar Świata: wyczyść tablicę u obu"},5000);return}
     pub({t:"reset",by:ME})}
 });
+$("session").addEventListener("click",e=>{
+  if(e.target.id==="savefile")download({room:ROOM,saved:Date.now(),...dataObj()},fileName());
+  if(e.target.id==="loadbtn")$("loadfile").click();
+  const dl=e.target.closest("[data-snapdl]"),re=e.target.closest("[data-snapre]");
+  let list=[];try{list=JSON.parse(store.get(SNAP())||"[]")}catch(er){}
+  if(dl){const k=list[+dl.dataset.snapdl];if(k)download({room:ROOM,saved:k.at,...k.data},fileName())}
+  if(re){const k=list[+re.dataset.snapre];if(k)importData(k.data,"kopię")}
+});
+$("loadfile").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;
+  try{const d=JSON.parse(await f.text());await importData(d,"plik "+f.name)}catch(er){$("sessmsg").textContent="To nie jest plik sesji DSJ4 Live."}
+  e.target.value=""});
 $("who").addEventListener("change",e=>{ME=e.target.value;store.set("dsj4live:me",ME);follow=true;render()});
 $("setup").addEventListener("submit",e=>{e.preventDefault();const v=$("room").value.trim();if(!v)return;ROOM=v;start()});
 $("change").addEventListener("click",()=>{if(es)es.close();$("foot").hidden=true;$("setup").hidden=false;$("room").value=ROOM;$("room").focus()});
