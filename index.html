@@ -305,7 +305,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-22";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-23";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -792,7 +792,7 @@ function render(){
       ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
-      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
+      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
