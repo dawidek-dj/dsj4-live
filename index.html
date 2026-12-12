@@ -74,6 +74,21 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 .nowst{font-size:12px;font-weight:700;border-radius:4px;padding:1px 6px;vertical-align:middle;background:#e6ecf5;color:#24406e}.nowst.belka,.nowst.lot{background:#ffe1e1;color:#a1000b}
 .adv{display:block;font-weight:700;font-size:13px;margin-top:2px}.adv.ok{color:#1b6e2a}.adv.no{color:#a1000b}
 .livebadge{display:inline-block;background:#ffe1e1;color:#a1000b;font-weight:700;border-radius:4px;padding:1px 6px;animation:p 1.6s infinite}
+.duel:has(.fis){grid-template-columns:1fr}
+.fis{padding:0;overflow:hidden;border-top:0;display:flex;flex-direction:column}
+.fis .ft{display:flex;align-items:center;gap:10px;background:linear-gradient(90deg,#071d4d,#0a2d6e 60%,#14408f);color:#fff;padding:8px 10px}
+.fis .rk{flex:none;min-width:38px;height:38px;display:grid;place-items:center;background:#fff;color:#0a2d6e;font-weight:800;font-size:20px;border-radius:4px;padding:0 4px}
+.fis .who{flex:1;overflow:hidden}.fis .who .nm{color:#fff;font-size:20px;text-transform:uppercase;letter-spacing:.02em}
+.fis .who small{display:block;color:#9fc0ea;font-size:11px;font-weight:700;letter-spacing:.04em}
+.fis .dd{font-size:26px;font-weight:800}.fis .dd small{font-size:13px;margin-left:2px;color:#9fc0ea}
+.fis .tp{flex:none;background:var(--gold);color:#1a1300;font-weight:800;font-size:22px;border-radius:4px;padding:2px 8px;min-width:64px;text-align:center}
+.fis.win .ft{background:linear-gradient(90deg,#5c4300,#8a6500)}
+.fis .fc{display:flex;flex-wrap:wrap;gap:4px 14px;background:light-dark(#e8eef7,#1a2a3d);padding:5px 12px;font-size:14px;font-weight:700}
+.fis .fc i{font-style:normal;color:var(--mut);font-size:11px;letter-spacing:.05em;margin-right:3px}.fis .fc em{font-style:normal;color:#b45309;font-size:12px}
+.fis .fr{width:100%;border-collapse:collapse;font-size:14px}.fis .fr th{background:none;width:30%;text-align:left;font-size:11px;color:var(--mut);letter-spacing:.05em;padding:4px 12px;font-weight:700}
+.fis .fr td{text-align:right;padding:4px 12px 4px 0;background:none;color:var(--ink)}.fis .fr tr+tr{border-top:1px solid var(--line)}.fis .fr tr.bw td{color:light-dark(#11683a,#5fd38a);font-weight:800}
+.fis .fl{background:#3b4a5e;color:#fff;font-weight:800;font-size:13px;letter-spacing:.03em;padding:5px 12px}.fis .fl.on{background:var(--acc);animation:p 1.6s infinite}
+.fis .fb{padding:6px 12px 10px}.fis .fb .st{margin-top:4px}
 .pc .st{display:inline-block;margin-top:8px;font-size:12px;font-weight:700;border-radius:4px;padding:2px 6px;background:var(--alt);color:var(--mut)}
 .pc .st.now{background:#dff5e7;color:#11683a}
 .pc.win .st{background:#fff2c2;color:#6b5100}
@@ -198,7 +213,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-8";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-9";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -383,8 +398,12 @@ function build(){
         // numer konkursu (HS#n) nadaje dopiero pierwszy skok albo wynik, żeby start nie przesuwał numeracji
         if(fresh)open("",hm?hm.hill:NEWHILL,e.ts,true);
         cur.runs.push(e);cur.t1=e.ts;continue}
-      let k=hk(e.hill),h=e.hill;if(!k){k=lk;h=lh}if(!k)continue;
+      let k=hk(e.hill),h=e.hill;if(!k){k=lk;h=lh}
       let tgt=null;
+      // skok bez odczytanej skoczni (np. nota 0, upadek): do bieżącego konkursu, a gdy go nie ma, do nowego
+      if(!hk(e.hill)&&(!cur||cur.prov)){if(!cur)open("",NEWHILL,e.ts,true);
+        if(r)cur.res.push(e);else cur.jmp.push(e);cur.t1=Math.max(cur.t1,e.ts);continue}
+      if(!k)continue;
       if(cur&&cur.prov){
         const pv=vs[vs.length-2];
         // spóźniony wynik albo dalszy skok poprzedniego konkursu
@@ -401,8 +420,9 @@ function build(){
       tgt.t1=Math.max(tgt.t1,e.ts);lk=k;lh=h;
     }
     // start bez skoku sprzed ponad 20 minut: to nie był nowy konkurs (np. wyjście z gry), pomijamy
-    while(vs.length&&vs.at(-1).prov&&now-vs.at(-1).t1>1200)vs.pop();
-    for(let i=vs.length-1;i>=0;i--)if(vs[i].prov&&i<vs.length-1)vs.splice(i,1);
+    const empty=v=>!v.res.length&&!v.jmp.length;
+    while(vs.length&&vs.at(-1).prov&&empty(vs.at(-1))&&now-vs.at(-1).t1>1200)vs.pop();
+    for(let i=vs.length-1;i>=0;i--)if(vs[i].prov&&empty(vs[i])&&i<vs.length-1)vs.splice(i,1);
     vs.forEach((v,i)=>v.idx=i);
     visits[nick]=vs;
   }
@@ -583,8 +603,9 @@ function render(){
   $("duelcap").hidden=false;
   const mS=Math.max(0,...nicks.map(n=>C.p[n]?.max||0));
   const lp=nicks.map(n=>livePhase(C,n)).find(Boolean);
-  const phase=lp||(C.prov?"start z belki":mS?`${mS}. seria`:nicks.some(n=>C.p[n]?.qual)?"kwalifikacje":"");
-  const capHill=C.prov?"skocznia pojawi się po pierwszym skoku":hillName(C.hill);
+  const anyJ=Object.values(C.v).some(v=>v.jmp.length||v.res.length);
+  const phase=lp||(mS?`${mS}. seria`:nicks.some(n=>C.p[n]?.qual)?"kwalifikacje":C.prov?"start z belki":"");
+  const capHill=C.prov?(anyJ?"skocznia nieodczytana":"skocznia pojawi się po pierwszym skoku"):hillName(C.hill);
   $("duelcap").textContent=[`TEN KONKURS · ${where2(C)}`,capHill,phase,C.decided?(C.winner==="="?"REMIS, PO ½ PKT":"ROZSTRZYGNIĘTY"):""].filter(Boolean).join(" · ").toUpperCase();
   beatBox(C,nicks);
   $("duel").innerHTML=`<div class="duel">${nicks.map(n=>{const P=C.p[n];
@@ -593,12 +614,28 @@ function render(){
     const plc=P.max?plcTxt(P.s[P.max]):"";
     const fz=C.decided?` · +${C.fis[n]||0} FIS`:"";
     const label=(win?"WYGRYWA KONKURS · +1 PKT":half?"REMIS · +½ PKT":P.dnq?"BEZ AWANSU":P.done?"ZAKOŃCZYŁ":"SKACZE TERAZ")+fz;
-    const gw=a=>{const t=a&&a.j?shortGW(a.j,C.hill):"";return t?`<small class="gw">${esc(t)}</small>`:""};
-    const rows=[];if(P.qual)rows.push(`<span${serBest(C,0)===n?' class="bw"':""}>Kwal.: ${fd(P.qual.d)} m · ${f1(P.qual.total)} pkt${gw(P.qual)}</span>`);
-    for(let s=1;s<=mS;s++){const a=P.s[s];if(a)rows.push(`<span${serBest(C,s)===n?' class="bw"':""}>${s}. seria: ${fd(a.d)} m · ${f1(pts(P,s))} pkt${serBest(C,s)===n?" · lepszy":""}${gw(a)}</span>`)}
-    const ar=activeRun(n);if(ar&&!P.done&&C.v[n]?.runs.includes(ar))rows.push(`<span class="livebadge">Na belce / w locie${runPhase(C,n)}: belka ${ar.gate??"?"}${ar.wind_ms!=null?` · wiatr ${ar.wind_ms} m/s${ar.wind_dir==="tail"?" w plecy":ar.wind_dir==="head"?" pod narty":""}`:""}</span>`);
-    return `<div class="pc${win?" win":""}"><div class="nm">${esc(n)}${meTag(n)}${(()=>{const s=!P.done&&nowState(n);return s?` <span class="nowst ${s.s}">${esc(s.txt)}</span>`:""})()}</div><div class="tot num">${P.max?f1(P.total):(P.qual?f1(P.qual.total):"–")}</div>
-      <div class="sub">${P.max?`nota po ${P.max}. serii`:P.qual?"kwalifikacje":C.prov?"pierwszy skok w tym konkursie":""}${plc?" · "+plc:""}</div><div class="ser">${rows.join("")}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>${hillRecLine(C)}`;
+    // karta jak grafika z transmisji FIS: pasek z miejscem, nazwiskiem, odległością i notą, pod nim belka i wiatr
+    const last=P.max?P.s[P.max]:P.qual,lj=last?.j||null;
+    const rk=last?(last.place??last.lplace):null,rkFin=last&&last.place!=null;
+    const ph=P.max?`${P.max}. SERIA`:P.qual?"KWALIFIKACJE":(C.prov?"PIERWSZY SKOK":"");
+    const tot=P.max?P.total:P.qual?.total;
+    const comp=[];if(lj){const c=coachOf(lj);
+      if(lj.gate!=null)comp.push(`<span><i>BELKA</i> ${lj.gate}${c?` <em>trener −${c}</em>`:""}${lj.gate_pts!=null&&lj.gate_pts!==0?` <b>${sg(lj.gate_pts)}</b>`:c?` <b>0</b>`:""}</span>`);
+      if(lj.wind_pts!=null)comp.push(`<span><i>WIATR</i> <b>${sg(lj.wind_pts)}</b></span>`);else if(lj.boxes===false)comp.push(`<span><i>BEZ PRZELICZNIKÓW</i></span>`);
+      const h=hs95(lj,C.hill);if(h&&/poniżej/.test(h))comp.push(`<span><i>PONIŻEJ 95% HS</i></span>`)}
+    const sr=[];const row=(lab,a,p,best)=>`<tr${best?' class="bw"':""}><th>${lab}</th><td class="num">${fd(a.d)} m</td><td class="num">${f1(p)}</td><td class="num">${a.place?a.place+".":a.lplace?a.lplace+".*":""}</td></tr>`;
+    if(P.qual)sr.push(row("KWAL.",P.qual,P.qual.total,serBest(C,0)===n));
+    for(let s=1;s<=mS;s++){const a=P.s[s];if(a)sr.push(row(`${s}. SERIA`,a,pts(P,s),serBest(C,s)===n))}
+    const ar=activeRun(n);const live=ar&&!P.done&&C.v[n]?.runs.includes(ar)?ar:null;const ns=!P.done&&nowState(n);
+    const liveTxt=live?`W LOCIE${runPhase(C,n).toUpperCase()} · BELKA ${live.gate??"?"}${live.wind_ms!=null?` · WIATR ${live.wind_ms} M/S${live.wind_dir==="tail"?" W PLECY":live.wind_dir==="head"?" POD NARTY":""}`:""}`
+      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()} · ODLICZANIE`:ns&&ns.s==="menu"?"W MENU GRY":"";
+    return `<div class="pc fis${win?" win":""}">
+      <div class="ft"><div class="rk num">${rk??"–"}</div><div class="who"><div class="nm">${esc(n)}${meTag(n)}</div><small>${esc(ph)}${rk&&!rkFin?" · MIEJSCE PO LĄDOWANIU":""}</small></div>
+        <div class="dd num">${last&&last.d!=null?fd(last.d)+"<small>m</small>":"–"}</div><div class="tp num">${tot!=null?f1(tot):"–"}</div></div>
+      ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
+      ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}
+      ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
+      <div class="fb">${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}<span class="st${!P.done?" now":""}">${label}</span></div></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
