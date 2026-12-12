@@ -213,7 +213,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-11";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-12";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -338,7 +338,7 @@ const NEWHILL="Nowy konkurs";
 // która to część konkursu przy starcie z belki: kwalifikacje albo n. seria (pusto, gdy nie wiadomo)
 // co gracz robi teraz: ostatnie zdarzenie z programu (menu, belka, start, lądowanie), nie starsze niż 10 min
 function nowState(n){const t=Date.now()/1000;const ev=[];
-  const st=states.filter(x=>x.nick===n).at(-1);if(st)ev.push({ts:st.ts,s:st.st});
+  const st=states.filter(x=>x.nick===n).at(-1);if(st)ev.push({ts:st.ts,s:st.st,x:st});
   const r=runs.filter(x=>x.nick===n).at(-1);if(r)ev.push({ts:r.ts,s:"lot"});
   const j=jumps.filter(x=>x.nick===n).at(-1);if(j)ev.push({ts:j.ts,s:"skok"});
   const hm=states.filter(x=>x.nick===n&&x.hill).at(-1);
@@ -346,7 +346,11 @@ function nowState(n){const t=Date.now()/1000;const ev=[];
   if(!e||t-e.ts>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&t-h.ts<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
   let L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
   if(e.s==="menu"&&hm&&hm.ts>=e.ts-60)L=`w menu · następny konkurs: ${hillName(cleanHill(hm.hill))}`;
-  if(e.s==="lot"&&t-e.ts>90)return null;return L?{s:e.s,txt:L,ts:e.ts}:null}
+  if(e.s==="lot"&&t-e.ts>90)return null;return L?{s:e.s,txt:L,ts:e.ts,x:e.x}:null}
+// belka i wiatr dla paska na żywo: "BELKA 16 (TRENER −1, Z 17) · WIATR 2.4 M/S W PLECY"
+function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:(x.gate_change<0?-x.gate_change:0);
+  const st=c?(x.gate_start!=null&&x.gate<x.gate_start?x.gate_start:x.gate+c):null;
+  return `BELKA ${x.gate??"?"}${c?` (TRENER −${c}${st!=null?`, Z ${st}`:""})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":""}`:""}`}
 function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done)return "";
   const onBar=nowState(n)?.s==="belka"&&(D.visits[n]||[]).at(-1)===C.v[n];
   if(!(ar&&C.v[n]?.runs.includes(ar))&&!onBar)return "";return runPhase(C,n).replace(/[()]/g,"").trim()}
@@ -389,7 +393,8 @@ const isAdmin=()=>KEYME&&!!ME&&ME===adminName()&&MYH===adminHash();
 
 function build(){
   const UJ=uniqJumps();
-  const ev=[...results.map(r=>({e:r,r:true})),...UJ.map(j=>({e:j,r:false})),...runs.map(x=>({e:x,r:false,run:true}))].sort((a,b)=>a.e.ts-b.e.ts);
+  const ev=[...results.map(r=>({e:r,r:true})),...UJ.map(j=>({e:j,r:false})),...runs.map(x=>({e:x,r:false,run:true})),
+    ...states.filter(x=>x.st==="belka"&&(x.hill||x.hs)).map(x=>({e:x,r:false,run:true}))].sort((a,b)=>a.e.ts-b.e.ts);
   const per={};for(const x of ev)(per[x.e.nick]||(per[x.e.nick]=[])).push(x);
   const comps={},visits={};const now=Date.now()/1000;
   const fin=v=>v.res.some(x=>x.kind==="comp"&&isFinal(x));
@@ -647,15 +652,15 @@ function render(){
     if(P.qual)sr.push(row("KWAL.",P.qual,P.qual.total,serBest(C,0)===n));
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)sr.push(row(`${s}. SERIA`,a,pts(P,s),serBest(C,s)===n))}
     const ar=activeRun(n);const live=ar&&!P.done&&C.v[n]?.runs.includes(ar)?ar:null;const ns=!P.done&&nowState(n);
-    const liveTxt=live?`W LOCIE${runPhase(C,n).toUpperCase()} · BELKA ${live.gate??"?"}${live.wind_ms!=null?` · WIATR ${live.wind_ms} M/S${live.wind_dir==="tail"?" W PLECY":live.wind_dir==="head"?" POD NARTY":""}`:""}`
-      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()} · ODLICZANIE`:ns&&ns.s==="menu"?"W MENU GRY":"";
+    const liveTxt=live?`W LOCIE${runPhase(C,n).toUpperCase()} · ${gateWindLive(live)}`
+      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()}${ns.x&&ns.x.gate!=null?" · "+gateWindLive(ns.x):" · ODLICZANIE"}`:ns&&ns.s==="menu"?"W MENU GRY":"";
     return `<div class="pc fis${win?" win":""}">
       <div class="ft"><div class="rk num">${rk??"–"}</div><div class="who"><div class="nm">${esc(n)}${meTag(n)}</div><small>${esc(ph)}${rk&&!rkFin?" · MIEJSCE PO LĄDOWANIU":""}</small></div>
         <div class="dd num">${last&&last.d!=null?fd(last.d)+"<small>m</small>":"–"}</div><div class="tp num">${tot!=null?f1(tot):"–"}</div></div>
       ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
-      <div class="fb">${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label}</span></div></div>`}).join("")}</div>${hillRecLine(C)}`;
+      <div class="fb">${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label}</span></div></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
