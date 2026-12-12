@@ -313,6 +313,9 @@ function uniqJumps(){const out=[];for(const j of jumps){j._dup=null;
   const d=out.find(x=>x.nick===j.nick&&Math.abs(j.ts-x.ts)<=300&&sameDists(x,j)&&(x.total==null||j.total==null||Math.abs(x.total-j.total)<0.06));
   if(d){(d._dup||(d._dup=[])).push(j.uid);continue}out.push(j)}return out}
 const NEWHILL="Nowy konkurs";
+// która to część konkursu przy starcie z belki: kwalifikacje albo n. seria (pusto, gdy nie wiadomo)
+function runPhase(C,n){const P=C.p[n],v=C.v[n];if(!P||!v)return "";if(P.max)return ` (${P.max+1}. seria)`;
+  if(P.qual)return " (1. seria)";return v.qOn===true?" (kwalifikacje)":v.qOn===false?" (1. seria)":""}
 function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
 const isFinal=r=>r&&(r.final===true||/koncow|final/.test(fold(r.file)));
 const near=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.06;
@@ -371,9 +374,20 @@ function build(){
     for(let i=vs.length-1;i>=0;i--)if(vs[i].prov&&i<vs.length-1)vs.splice(i,1);
     vs.forEach((v,i)=>v.idx=i);
     visits[nick]=vs;
-    vs.forEach((v,i)=>{v.later=i<vs.length-1;const c=comps[v.id]||(comps[v.id]={id:v.id,hill:v.hill,p:{},idx:[],t0:v.t0,v:{},prov:v.prov});
-      c.v[nick]=v;c.idx.push(v.idx);c.t0=Math.min(c.t0,v.t0);if(v.res.length)c.hill=v.hill});
   }
+  // start w nowym konkursie bez skoku: skocznię bierzemy z ekranu "Następne zawody" albo od rywala,
+  // który ma już skok w konkursie o tym samym numerze; wtedy start trafia do tego samego konkursu
+  for(const [nick,vs] of Object.entries(visits)){const v=vs.at(-1);if(!v||!v.prov)continue;
+    let K="",H="";if(v.hill!==NEWHILL){K=hk(v.hill);H=v.hill}
+    else for(const [o,ovs] of Object.entries(visits)){const w=o!==nick&&ovs[v.idx];if(w&&!w.prov){K=w.key;H=w.hill;break}}
+    if(K){v.key=K;v.hill=H;v.id=K+"#"+(vs.filter(x=>!x.prov&&x.key===K).length+1)}}
+  // kwalifikacje włączone, jeśli były w którymś wcześniejszym konkursie gracza (null = jeszcze nie wiadomo)
+  for(const vs of Object.values(visits)){let q=null;for(const v of vs){v.qOn=q;
+    const ones=v.jmp.filter(j=>(j.dists?.length||1)===1).length,ser=v.res.some(x=>x.kind==="comp")||v.jmp.some(j=>(j.dists?.length||1)>=2);
+    if(v.res.some(x=>x.kind==="qual")||ones>=2)q=true;else if(ser&&q==null&&ones<=1&&!v.prov)q=false}}
+  for(const [nick,vs] of Object.entries(visits))
+    vs.forEach((v,i)=>{v.later=i<vs.length-1;const c=comps[v.id]||(comps[v.id]={id:v.id,hill:v.hill,p:{},idx:[],t0:v.t0,v:{},prov:true});
+      c.v[nick]=v;c.idx.push(v.idx);c.t0=Math.min(c.t0,v.t0);if(!v.prov)c.prov=false;if(v.res.length||(c.prov&&v.hill!==NEWHILL))c.hill=v.hill});
   const A=adminName();const gone=new Set(ctrl.filter(c=>c.t==="del"&&(!A||c.by===A)).map(c=>c.comp));
   const list=Object.values(comps).filter(c=>!gone.has(c.id)).sort((a,b)=>Math.min(...a.idx)-Math.min(...b.idx)||a.t0-b.t0);
   list.forEach((c,i)=>{c.n=i+1;for(const [n,v] of Object.entries(c.v)){c.p[n]=analyze(v,c.id);for(const j of v.jmp){j._c=c.n;j._cid=c.id;j._hill=c.hill}}decide(c)});
@@ -413,6 +427,7 @@ function analyze(v,cid){
   const ones=rest.filter(j=>(j.dists?.length||1)===1&&!used.has(j));
   if(ones.length){
     if(P.s[1]){if(!P.qual){const q=ones.at(-1);P.qual={d:q.dist,total:q.total,place:null,lplace:q.place,j:q,exp:false}}}
+    else if(ones.length===1&&!P.qual&&v.qOn){const q=ones[0];P.qual={d:q.dist,total:q.total,place:null,lplace:q.place,j:q,exp:false}}
     else{const last=ones.at(-1);
       if(ones.length>=2&&!P.qual){const q=ones.at(-2);P.qual={d:q.dist,total:q.total,place:null,lplace:q.place,j:q,exp:false}}
       P.s[1]={d:last.dist,total:last.total,place:null,field:null,j:last,exp:false,lplace:last.place}}
@@ -547,7 +562,7 @@ function render(){
     const gw=a=>{const t=a&&a.j?shortGW(a.j,C.hill):"";return t?`<small class="gw">${esc(t)}</small>`:""};
     const rows=[];if(P.qual)rows.push(`<span${serBest(C,0)===n?' class="bw"':""}>Kwal.: ${fd(P.qual.d)} m · ${f1(P.qual.total)} pkt${gw(P.qual)}</span>`);
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)rows.push(`<span${serBest(C,s)===n?' class="bw"':""}>${s}. seria: ${fd(a.d)} m · ${f1(pts(P,s))} pkt${serBest(C,s)===n?" · lepszy":""}${gw(a)}</span>`)}
-    const ar=activeRun(n);if(ar&&!P.done&&C.v[n]?.runs.includes(ar))rows.push(`<span class="livebadge">Na belce / w locie: belka ${ar.gate??"?"}${ar.wind_ms!=null?` · wiatr ${ar.wind_ms} m/s${ar.wind_dir==="tail"?" w plecy":ar.wind_dir==="head"?" pod narty":""}`:""}</span>`);
+    const ar=activeRun(n);if(ar&&!P.done&&C.v[n]?.runs.includes(ar))rows.push(`<span class="livebadge">Na belce / w locie${runPhase(C,n)}: belka ${ar.gate??"?"}${ar.wind_ms!=null?` · wiatr ${ar.wind_ms} m/s${ar.wind_dir==="tail"?" w plecy":ar.wind_dir==="head"?" pod narty":""}`:""}</span>`);
     return `<div class="pc${win?" win":""}"><div class="nm">${esc(n)}${meTag(n)}</div><div class="tot num">${P.max?f1(P.total):(P.qual?f1(P.qual.total):"–")}</div>
       <div class="sub">${P.max?`nota po ${P.max}. serii`:P.qual?"kwalifikacje":C.prov?"pierwszy skok w tym konkursie":""}${plc?" · "+plc:""}</div><div class="ser">${rows.join("")}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
@@ -604,14 +619,17 @@ function beatBox(C,nicks){
   for(const n of nicks){
     const P=C.p[n];if(P&&P.done)continue;
     const run=activeRun(n);const runH=run&&runHill(n,run);
-    if(run&&runH&&hk(runH.hill)!==hk(C.hill))continue;           // skacze na innej skoczni
-    if(!P&&(!run||!runH))continue;
+    if(run&&!C.v[n]?.runs.includes(run))continue;                  // start należy do innego konkursu
+    if(!P&&!run)continue;
     const mineSer=(P?.max||0)+1,base=P?.max?(P.total??0):0;
     const rivals=nicks.filter(r=>r!==n&&C.p[r]);
     let head="",lines=[];
     if(run){const c=run.gate_start!=null&&run.gate!=null&&run.gate<run.gate_start;
       head=`${esc(n)} ruszył z belki ${run.gate??"?"}${c?` (trener: z ${run.gate_start}, −${run.gate_start-run.gate})`:""}${run.wind_ms!=null?` · wiatr ${run.wind_ms} m/s ${run.wind_dir==="tail"?"w plecy":run.wind_dir==="head"?"pod narty":`(kierunek: program się uczy, ${run.wind_n||0} wzorców)`}`:""}`}
+    const inQ=!P?.max&&!P?.qual&&C.v[n]?.qOn===true;   // trwają kwalifikacje: porównanie z kwalifikacjami rywala
     for(const r of rivals){const R=C.p[r];
+      if(inQ){if(R.qual?.total!=null){const need=R.qual.total+0.1;
+        lines.push(`Kwalifikacje: ${esc(r)} ${f1(R.qual.total)} pkt. ${n===ME?"Potrzebujesz":esc(n)+" potrzebuje"} ${f1(need)} pkt`+(H?`: ${needTxt(needDist(need,H,run),run)}`:""))}continue}
       if(R.done&&R.max&&R.max<=mineSer){
         const need=R.total-base+0.1;
         lines.push(`Do pokonania: ${esc(r)} ${f1(R.total)} pkt. ${n===ME?"Potrzebujesz":esc(n)+" potrzebuje"} ${f1(need)} pkt za skok`+(H?`: ${needTxt(needDist(need,H,run),run)}`:`. Odległość pokażę po odczycie danych skoczni z ekranu „Następne zawody”.`));
