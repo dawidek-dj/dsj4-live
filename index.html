@@ -189,12 +189,14 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
   <span id="conn"></span>
   <span id="adminlbl"></span>
   <button class="plain" type="button" id="change">Zmień pokój</button>
+  <span id="ver"></span>
 </footer>
 </main>
 
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
+const BOARD_VER="12.12.2026-6";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -306,6 +308,7 @@ function cleanHill(h){h=String(h||"");if(hillCache.has(h))return hillCache.get(h
   if(f.length>=5){let best=null,bd=99;for(const k of HILLS){const d=lev(f,lettersOnly(k));if(d<bd){bd=d;best=k}}
     if(best&&bd<=Math.max(1,Math.floor(f.length/6)))name=best}
   else{const k=HILLS.find(k=>lettersOnly(k)===f);if(k)name=k}
+  if(!HILLS.includes(name)&&f.length>=3){const pre=HILLS.filter(k=>lettersOnly(k).startsWith(f)&&/\s|-/.test(k));if(pre.length===1)name=pre[0]}
   const out=(name+(m?` ${m[1].toUpperCase()}${m[2]}`:"")).trim()||h;hillCache.set(h,out);return out}
 // ten sam skok wysłany dwa razy (te same odległości i nota w ciągu kilku minut): zostaje pierwszy odczyt
 const sameDists=(a,b)=>{const x=a.dists?.length?a.dists:[a.dist],y=b.dists?.length?b.dists:[b.dist];return x.length===y.length&&x.every((d,i)=>near(d,y[i]))};
@@ -382,7 +385,9 @@ function build(){
     else for(const [o,ovs] of Object.entries(visits)){const w=o!==nick&&ovs[v.idx];if(w&&!w.prov){K=w.key;H=w.hill;break}}
     if(K){v.key=K;v.hill=H;v.id=K+"#"+(vs.filter(x=>!x.prov&&x.key===K).length+1)}}
   // kwalifikacje włączone, jeśli były w którymś wcześniejszym konkursie gracza (null = jeszcze nie wiadomo)
-  for(const vs of Object.values(visits)){let q=null;for(const v of vs){v.qOn=q;
+  // ustawienie "kwalifikacje" z programu gracza (wysyłane w "hello") ma pierwszeństwo
+  for(const [nick,vs] of Object.entries(visits)){const hq=ctrl.filter(c=>c.t==="hello"&&c.nick===nick&&typeof c.q==="boolean").at(-1)?.q;
+    let q=null;for(const v of vs){v.qOn=typeof hq==="boolean"?hq:q;
     const ones=v.jmp.filter(j=>(j.dists?.length||1)===1).length,ser=v.res.some(x=>x.kind==="comp")||v.jmp.some(j=>(j.dists?.length||1)>=2);
     if(v.res.some(x=>x.kind==="qual")||ones>=2)q=true;else if(ser&&q==null&&ones<=1&&!v.prov)q=false}}
   for(const [nick,vs] of Object.entries(visits))
@@ -723,7 +728,11 @@ function seasonBtn(){const last=D.list.at(-1);if(!last)return "";const on=season
   return `<div class="rowb">${on?`<span class="legend" style="margin:0">Następny konkurs zacznie sezon ${last.season+1}.</span><button type="button" class="plain" id="seasonoff" data-after="${esc(last.id)}">Cofnij</button>`
     :`<button type="button" class="plain" id="seasonon" data-after="${esc(last.id)}">Zacznij nowy sezon od następnego konkursu</button>`}</div>${N?`<span class="legend" style="margin:0">Nowy sezon zaczyna się też sam po ${N} konkursach (ustawienie konkursy_ps). Wyniki poprzednich sezonów zostają.</span>`:""}`}
 function permReset(n){const A=adminName();const p=ctrl.filter(c=>c.t==="perm"&&c.nick===n&&c.by===A).at(-1);return !!(p&&p.reset)}
-function whoSelect(nicks){$("melbl").textContent=ME?`Ja: ${ME}`:""}
+// wersja tablicy i programów graczy (program podaje ją w "hello" przy uruchomieniu)
+function verLine(){const pv={};for(const c of ctrl)if(c.t==="hello"&&c.nick)pv[c.nick]=c.pv||"starsza";
+  const p=Object.entries(pv).map(([n,v])=>`${n} ${v}`).join(", ");
+  const t=`Wersja tablicy: ${BOARD_VER}${p?` · program: ${p}`:""}`;if($("ver").textContent!==t)$("ver").textContent=t}
+function whoSelect(nicks){verLine();$("melbl").textContent=ME?`Ja: ${ME}`:""}
 function status(){
   const live=$("live");live.className="live"+(connected?" on":"");
   const t=Math.max(0,...[...results,...jumps].map(x=>x.ts));const s=t?Math.max(0,Math.round(Date.now()/1000-t)):null;
