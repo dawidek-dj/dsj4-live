@@ -199,6 +199,10 @@ tr.sel td{background:var(--hl)}
 .tv{margin-top:6px}.tv summary{cursor:pointer;font-size:14px;font-weight:700;color:var(--mut);min-height:36px;display:flex;align-items:center}
 .h2h th:first-child,.h2h td:first-child{width:auto;text-align:left}.h2h td.l{font-weight:600}.h2h th{text-align:right}.h2h td.num{font-size:16px}
 .ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.cal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.cl{background:var(--card);border-radius:10px;padding:8px 10px;display:grid;gap:2px;border-left:5px solid var(--line);font-size:14px;min-height:64px}
+.cl b{font-size:13px;color:var(--mut)}.cl.done{border-left-color:var(--green)}.cl.now{border-left-color:var(--acc)}.cl.next{border-left-style:dashed}
+.cl .hn{font-weight:800;font-size:15px}.cl.click{cursor:pointer}
 .ac{background:var(--card);border-radius:12px;padding:10px 12px;display:grid;gap:4px;align-content:start;border-left:5px solid var(--line);opacity:.8}
 .ac.got{border-left-color:var(--gold);opacity:1}.ac b{font-size:15px}.ac>span:not(.chip){color:var(--mut);font-size:13px}
 .chip{display:inline-block;justify-self:start;font-size:12px;font-weight:700;border-radius:4px;padding:1px 6px;background:var(--alt);color:var(--ink)}
@@ -221,6 +225,7 @@ tr.grp td{background:var(--alt);font-size:12px;font-weight:700;color:var(--mut);
 <input type="file" id="loadfile" accept=".json,application/json" hidden>
 
 <style>
+.widz #chatform,.widz #session,.widz #sesscap,.widz #editor,.widz #admin,.widz #change{display:none!important}
 .panel{background:var(--card);border-radius:12px;padding:12px 14px;margin-top:10px;display:grid;gap:8px}
 .panel h3{margin:0;font-size:16px}
 .panel .rowb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -257,7 +262,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-13";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-14";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -274,8 +279,11 @@ let ROOM=(qs.get("pokoj")||INJ_ROOM||store.get("dsj4live:room")||"").trim();
 let ME=INJ_ME||"";
 // tożsamość z tajnego klucza (?k=...): program gracza wysyła "hello" ze skrótem swojego klucza (kh),
 // a program admina dodaje ah:true. Tylko właściciel klucza admina widzi panel admina.
-const PKEY=(qs.get("k")||INJ_KEY||store.get("dsj4live:key")||"").trim();
-if(qs.get("k"))store.set("dsj4live:key",PKEY);
+// tryb widza (?widz=1): tylko oglądanie, bez klucza gracza, bez czatu i bez uprawnień
+const WIDZ=qs.get("widz")==="1";
+const PKEY=WIDZ?"":(qs.get("k")||INJ_KEY||store.get("dsj4live:key")||"").trim();
+if(qs.get("k")&&!WIDZ)store.set("dsj4live:key",PKEY);
+if(WIDZ)document.documentElement.classList.add("widz");
 let MYH="",KEYME=false;
 let states=[];   // stan gracza z programu (menu / belka), tylko w pamięci
 let results=[],jumps=[],ctrl=[],runs=[],imgs={},resetAt=0,ADM="",es=null,connected=false;
@@ -302,7 +310,7 @@ function computeReset(){let R=0;const A=adminName();
   for(const c of ctrl.slice().sort((a,b)=>a.ts-b.ts)){if(c.t==="reset"&&canReset(c.by))R=c.ts;if(c.t==="restore"&&(!A||c.by===A))R=c.reset_to||0}
   return R}
 // wiadomości sterujące, które przetrwają czyszczenie
-const KEEP=["reset","restore","perm","hill","chat","hello","cut","uncut"];
+const KEEP=["reset","restore","perm","hill","chat","hello","cut","uncut","opt"];
 // czyszczenie samego sezonu: "cut" usuwa wszystko z okresu od początku sezonu (from) do chwili czyszczenia (ts);
 // wcześniejsze sezony zostają. "uncut" cofa czyszczenie.
 let CUTS=[];
@@ -353,10 +361,11 @@ function connect(){
     if(add(JSON.parse(m.message),true))later()}catch(err){}};
 }
 function uid(){return "b"+Math.random().toString(36).slice(2,12)}
-async function pub(obj){
+async function pub(obj,title){
+  if(WIDZ)return;
   obj.v=1;obj.uid=obj.uid||uid();obj.ts=obj.ts||Math.floor(Date.now()/1000);if(ADM)obj.adm=ADM;
   add(obj,false);save();render();
-  try{await fetch(PUBURL,{method:"POST",body:JSON.stringify({topic:ROOM,title:"dsj4-live",message:JSON.stringify(obj)})})}catch(e){}
+  try{await fetch(PUBURL,{method:"POST",body:JSON.stringify({topic:ROOM,title:title||"dsj4-live",message:JSON.stringify(obj)})})}catch(e){}
 }
 
 // ---------- skocznie, konkursy, admin
@@ -877,7 +886,8 @@ function renderEditor(C){
 }
 function viewBadge(nicks){
   const v=$("view"),A=adminName();let cls,txt;
-  if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest na dole strony</span>`}
+  if(WIDZ){cls="none";txt=`WIDOK WIDZA <span>tylko oglądanie wyników na żywo</span>`}
+  else if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest na dole strony</span>`}
   else if(ME){cls="ply";txt=`WIDOK GRACZA · ${esc(ME)} <span>${A?`admin to ${esc(A)}`:"admin jeszcze nieznany"}</span>`}
   else if(PKEY){cls="none";txt=`ROZPOZNAJĘ KLUCZ… <span>gracz pojawi się, gdy jego program będzie włączony (START.bat)</span>`}
   else{cls="none";txt=`PODGLĄD <span>żeby grać, otwórz tablicę z linku, który pokazuje program po uruchomieniu START.bat</span>`}
@@ -888,6 +898,7 @@ function adminPanel(nicks){
   const box=$("admin");viewBadge(nicks);
   $("adminlbl").textContent=adminName()?`Admin: ${adminName()}${isAdmin()?" (Ty)":""}`:"";
   sessionPanel();
+  if(WIDZ){box.innerHTML="";return}
   if(!isAdmin()){box.innerHTML=ME&&permReset(ME)?`<div class="panel"><span class="legend">Admin pozwolił Ci czyścić tablicę.</span>${clearBlock()}${seasonBtn()}</div>`:"";return}
   const G=grants();
   const open=ctrl.filter(c=>c.t==="req").filter(r=>{const key=r.nick+"|"+r.comp;
@@ -897,10 +908,23 @@ function adminPanel(nicks){
   const others=nicks.filter(n=>n!==ME);
   box.innerHTML=`<div class="panel"><h3>Panel admina</h3>${list.length?list.map(r=>`<div class="rowb"><span><b>${esc(r.nick)}</b> prosi o poprawkę: ${esc(compName(r.comp))}</span>
     <button type="button" class="plain go" data-grant="${esc(r.nick)}|${esc(r.comp)}">Zezwól</button><button type="button" class="plain" data-deny="${esc(r.nick)}|${esc(r.comp)}">Odrzuć</button></div>`).join(""):`<span class="legend">Brak próśb o poprawki. Swoje i cudze wyniki poprawiasz przyciskiem ✎ w tabeli serii.</span>`}
+    ${optBlock(nicks)}${viewerBlock()}
     ${others.map(n=>`<label class="rowb" style="font-weight:400"><input type="checkbox" data-perm="${esc(n)}" ${permReset(n)?"checked":""} style="width:auto;min-height:0"> Pozwól graczowi <b>${esc(n)}</b> czyścić tablicę</label>`).join("")}
     <div class="rowb"><button type="button" class="plain" id="delcomp">Usuń wybrany konkurs z tablicy</button></div>${seasonBtn()}
     ${clearBlock()}</div>`;
 }
+// powtórka albo zdjęcie po skoku: admin wybiera dla każdego gracza; program czyta to z serwera (tytuł "dsj4-opt")
+function optAll(){const A=adminName(),o={};for(const c of ctrl)if(c.t==="opt"&&c.nick&&(!A||c.by===A))o[c.nick]=c;return o}
+const optOf=n=>optAll()[n]||null;
+function loadOf(n){const j=jumps.filter(x=>x.nick===n&&x.rep_cpu!=null).at(-1);return j?`ostatni skok: procesor ${Math.round(j.rep_cpu)}% jednego rdzenia, klatka ${f1(j.rep_ms)} ms${j.rep_off?" · program sam wyłączył powtórkę (za duże obciążenie)":""}`:"obciążenie pojawi się po pierwszym skoku z powtórką (program od 12.12.2026-8)"}
+function optBlock(nicks){return `<h3 style="margin-top:6px">Po skoku: powtórka czy zdjęcie</h3>${nicks.map(n=>{const m=optOf(n)?.mode||"rep";
+  return `<div class="rowb"><b>${esc(n)}</b><div class="seg" style="margin:0"><button type="button" data-opt="${esc(n)}|rep" aria-pressed="${m==="rep"}">Powtórka</button><button type="button" data-opt="${esc(n)}|img" aria-pressed="${m==="img"}">Tylko zdjęcie</button></div></div><span class="legend" style="margin:0">${esc(loadOf(n))}</span>`}).join("")}
+  <span class="legend" style="margin:0">Program gracza sprawdza to ustawienie co minutę. „Tylko zdjęcie” = zero dodatkowego obciążenia w trakcie lotu.</span>`}
+// link dla widzów: tablica bez klucza gracza
+function viewerLink(){const base=/^https?:/.test(location.protocol)?location.origin+location.pathname:"https://dawidek-dj.github.io/dsj4-live/";
+  return base+"?pokoj="+encodeURIComponent(ROOM)+"&widz=1"+(TOKEN?"&token="+encodeURIComponent(TOKEN):"")}
+function viewerBlock(){return `<h3 style="margin-top:6px">Link dla widzów</h3><div class="rowb"><input id="vlink" readonly value="${esc(viewerLink())}" style="flex:1;width:auto;font-size:13px"><button type="button" class="plain" id="vcopy">Kopiuj</button></div>
+  <span class="legend" style="margin:0">Widz widzi wyniki na żywo, ale nie pisze na czacie, nie poprawia wyników i nie widzi panelu admina.${TOKEN?" Uwaga: link zawiera Twój token serwera, dawaj go tylko znajomym.":""}</span>`}
 // czyszczenie z uwzględnieniem sezonów: który sezon trwa, jakie były wcześniej, czyszczenie tylko bieżącego
 const ALLTXT="Wyczyść wszystko (wszystkie sezony, nowy Puchar Świata)";
 function clearBlock(){const SI=seasonInfo(),cur=SI.at(-1),N=wcN();const last=D.list.at(-1);
@@ -961,6 +985,7 @@ async function archive(){
   }
   const glob=ctrl.filter(c=>["reset","restore","perm","del","hill","season","hello","cut","uncut"].includes(c.t)&&!seen.has(c.uid));
   if(glob.length)await sendBundles(glob);
+  for(const n of Object.keys(optAll())){const o=optOf(n);if(o&&Date.now()/1000-o.ts>10*3600)await pub({t:"opt",nick:n,mode:o.mode,by:ME},"dsj4-opt")}
 }
 
 // ---------- zapis sesji do pliku, wczytanie, kopie zapasowe w przeglądarce
@@ -1076,6 +1101,13 @@ function h2h(list,a,b){const r={w:0,l:0,d:0,cat:{},sw:0,sl:0,big:null,close:null
   const J=allJumps(list);r.avgA=avg(J.filter(x=>x.n===a).map(x=>x.d));r.avgB=avg(J.filter(x=>x.n===b).map(x=>x.d));
   const notes=n=>avg(list.filter(c=>c.decided&&c.p[a]&&c.p[b]&&c.p[n].max&&c.p[n].total!=null).map(c=>c.p[n].total));
   r.noteA=notes(a);r.noteB=notes(b);return r}
+// bilans na każdej skoczni: kto ile razy wygrał tam konkurs
+function hillH2H(list,a,b){const H={},ord=[];
+  for(const c of list){if(!c.decided||!c.p[a]||!c.p[b])continue;const k=rk(c.hill);if(!H[k]){H[k]={hill:c.hill,w:0,l:0,d:0,last:null};ord.push(k)}const x=H[k];
+    const pa=c.pts[a]||0,pb=c.pts[b]||0;if(pa>pb)x.w++;else if(pb>pa)x.l++;else x.d++;x.last=c}
+  if(!ord.length)return "";ord.sort((p,q)=>(H[q].w+H[q].l+H[q].d)-(H[p].w+H[p].l+H[p].d));
+  return `<div class="cap">BILANS NA KAŻDEJ SKOCZNI</div><table class="h2h"><thead><tr><th class="l">Skocznia</th><th>${esc(a)}</th><th>${esc(b)}</th><th class="hide-s">Remisy</th></tr></thead><tbody>${ord.map(k=>{const x=H[k];
+    return `<tr class="click" data-c="${esc(x.last.id)}"><td class="l">${esc(hillName(x.hill))}<small>${x.w+x.l+x.d}× · ostatnio ${where2(x.last)}</small></td><td class="num${x.w>x.l?" best":""}">${x.w}</td><td class="num${x.l>x.w?" best":""}">${x.l}</td><td class="num hide-s">${x.d}</td></tr>`}).join("")}</tbody></table>`}
 function pairs(nicks){const ns=nicks.filter(Boolean);if(ns.length<2)return [];
   if(ME&&ns.includes(ME))return ns.filter(n=>n!==ME).map(n=>[ME,n]);return [[ns[0],ns[1]]]}
 function h2hHTML(list,nicks,S){const P=pairs(nicks);if(!P.length)return `<p class="legend">Bilans pojawi się, gdy skacze dwóch graczy.</p>`;
@@ -1090,7 +1122,7 @@ function h2hHTML(list,nicks,S){const P=pairs(nicks);if(!P.length)return `<p clas
       ${row("Średnia nota końcowa",f1(r.noteA),f1(r.noteB),...cmp(r.noteA,r.noteB))}
       ${row("Najdłuższa seria wygranych",r.bestA,r.bestB,r.bestA>r.bestB,r.bestB>r.bestA)}
       ${row("Obecna seria wygranych",r.curA,r.curB,r.curA>0,r.curB>0)}
-    </tbody></table>${r.big?`<p class="legend">Najwyższa wygrana: <b>${esc(r.big.win)}</b> o ${f1(r.big.m)} pkt (${where2(r.big.c)}, ${esc(hillName(r.big.c.hill))}). Najmniejsza różnica: <b>${esc(r.close.win)}</b> o ${f1(r.close.m)} pkt (${where2(r.close.c)}).</p>`:""}`}).join("")}
+    </tbody></table>${hillH2H(list,a,b)}${r.big?`<p class="legend">Najwyższa wygrana: <b>${esc(r.big.win)}</b> o ${f1(r.big.m)} pkt (${where2(r.big.c)}, ${esc(hillName(r.big.c.hill))}). Najmniejsza różnica: <b>${esc(r.close.win)}</b> o ${f1(r.close.m)} pkt (${where2(r.close.c)}).</p>`:""}`}).join("")}
 
 // ---------- osiągnięcia
 const ACH=[
@@ -1191,7 +1223,8 @@ function sumHTML(S,nicks){const X=seasonSum(S,nicks);if(!X)return `<p class="leg
     <table><thead><tr><th>Msc</th><th class="l">Zawodnik</th><th>Wygrane</th><th>Pkt</th><th>FIS</th></tr></thead><tbody>${st.order.map((n,i)=>`<tr${i===0?' class="lead"':""}><td class="rk num">${plOf(st,n)}.</td><td class="l nm">${esc(n)}${meTag(n)}</td><td class="num">${st.W[n]}</td><td class="pts num">${fp(st.P[n])}</td><td class="num">${st.F[n]}</td></tr>`).join("")}</tbody></table>
     <ul class="recs">${recs.map(r=>`<li>${r}</li>`).join("")}</ul>
     ${ach.length?`<p class="legend">Osiągnięcia zdobyte w tym sezonie: ${ach.map(x=>`<b>${esc(x.n)}</b> – ${esc(x.a.t)}`).join(", ")}</p>`:""}
-    <div class="rowb"><button type="button" class="plain go" id="sumimg" data-s="${si.s}">Zapisz podsumowanie jako obraz</button></div></div>`}
+    <div class="rowb"><button type="button" class="plain go" id="sumimg" data-s="${si.s}">Zapisz podsumowanie jako obraz</button><button type="button" class="plain" id="sumcsv" data-s="${si.s}">Eksport do Excela</button><button type="button" class="plain" id="sumpdf" data-s="${si.s}">Raport do druku / PDF</button></div>
+    <span class="legend" style="margin:0">Excel: plik CSV otwiera się w Excelu. PDF: w oknie drukowania wybierz „Zapisz jako PDF”.</span></div>`}
 function sumImage(s,nicks){const X=seasonSum(s,nicks);if(!X)return;const {si,st,R,ach,hh,pair}=X;
   const cv=document.createElement("canvas");cv.width=1080;cv.height=1350;const g=cv.getContext("2d");const F=w=>`${w} 'Roboto Condensed', system-ui, sans-serif`;
   g.fillStyle="#eef1f5";g.fillRect(0,0,1080,1350);g.fillStyle="#0a2d6e";g.fillRect(0,0,1080,300);g.fillStyle="#e30613";g.fillRect(0,300,1080,10);
@@ -1253,11 +1286,51 @@ function wgHTML(list,nicks,S){const ns=nicks.filter(Boolean);if(!ns.length)retur
   const dl=dec.length?`<div class="cap">OSTATNIE DECYZJE TRENERA</div><table><tbody>${dec.map(x=>`<tr class="click" data-c="${esc(x.c.id)}"><td class="rk num">${where2(x.c)}</td><td class="l nm">${esc(x.n)}<small>${esc(hillName(x.c.hill))} · ${phase(x.s)}</small></td><td class="num">${x.j.gate_start} → ${x.j.gate}<small>${x.j.gate_pts>0?`bonus ${sg(x.j.gate_pts)}`:"bez bonusu (poniżej 95% HS)"}</small></td></tr>`).join("")}</tbody></table>`:"";
   return `<p class="legend">Punkty za wiatr: plus = wiatr w plecy (gra dodaje punkty), minus = wiatr pod narty. Liczą się skoki odczytane z ekranu.</p>`+tbl+dl}
 
+// ---------- kalendarz sezonu: konkursy 1..N, rozegrane odhaczone
+function calHTML(nicks,S){const SI=seasonInfo();const si=SI.find(x=>x.s===(sAll(S)?SI.length:S));const N=wcN();
+  if(!si)return `<p class="legend">Kalendarz pojawi się po pierwszym konkursie.</p>`;
+  const cur=currentId();const tot=Math.max(N||0,si.list.length);
+  const kk=k=>k===1?"konkurs":(k%10>=2&&k%10<=4&&(k%100<10||k%100>=20))?"konkursy":"konkursów";
+  const done=si.list.filter(c=>c.decided).length;
+  const cells=[];for(let i=1;i<=tot;i++){const c=si.list.find(x=>x.sn===i);
+    if(!c){cells.push(`<div class="cl${i===si.list.length+1?" next":""}"><b>KONKURS ${i}</b><span class="legend" style="margin:0">${i===si.list.length+1?"następny":"–"}</span></div>`);continue}
+    const w=c.winner==="="?"remis, po ½":c.winner?`✓ wygrał ${esc(c.winner)}`:c.id===cur?"trwa":"w trakcie";
+    const r=nicks.filter(n=>c.p[n]).map(n=>`${esc(n)} ${c.p[n].dnq?"DNQ":f1(c.p[n].total)}`).join(" – ");
+    cells.push(`<div class="cl click${c.decided?" done":c.id===cur?" now":""}" data-c="${esc(c.id)}"><b>KONKURS ${i}</b><span class="hn">${esc(c.prov&&c.hill===NEWHILL?"nowy konkurs":hillName(c.hill))}</span><span>${w}</span>${r?`<small class="legend" style="margin:0">${r}</small>`:""}</div>`)}
+  return `<p class="legend">Sezon ${si.s}: rozegrane ${done} z ${N||si.list.length} ${N?"konkursów":kk(si.list.length)}${N?"":" (liczba konkursów w sezonie nieustawiona)"}. Kliknij konkurs, żeby go otworzyć.</p><div class="cal">${cells.join("")}</div>`}
+
+// ---------- eksport sezonu: plik dla Excela (CSV) i raport do druku / PDF
+function seasonRows(si,ns){const rows=[];
+  for(const c of si.list){const r={nr:c.sn,hill:hillName(c.hill),winner:c.winner==="="?"remis":c.winner||(c.decided?"":"w trakcie"),p:{}};
+    for(const n of ns){const P=c.p[n];if(!P){r.p[n]=null;continue}
+      const d=[P.qual?.d,...[1,2,3].map(s=>P.s[s]?.d)];r.p[n]={q:P.qual?.d,s1:P.s[1]?.d,s2:P.s[2]?.d,total:P.dnq?null:P.total,dnq:P.dnq,pts:c.pts?.[n]??0,fis:c.fis?.[n]??0}}
+    rows.push(r)}return rows}
+function exportCSV(S,nicks){const SI=seasonInfo();const si=SI.find(x=>x.s===(sAll(S)?SI.length:S));if(!si)return;const ns=nicks.filter(Boolean);
+  const q=v=>{v=v==null?"":String(v);return /[;"\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};const num=v=>v==null?"":String(v).replace(".",",");
+  const L=[[`DSJ4 Live – sezon ${si.s}`],[],["Nr","Skocznia",...ns.flatMap(n=>[`${n} kwal.`,`${n} 1. seria`,`${n} 2. seria`,`${n} nota`,`${n} pkt`,`${n} FIS`]),"Zwycięzca"]];
+  for(const r of seasonRows(si,ns))L.push([r.nr,r.hill,...ns.flatMap(n=>{const x=r.p[n];return x?[num(x.q),num(x.s1),num(x.s2),x.dnq?"DNQ":num(x.total),num(x.pts),x.fis]:["","","","","",""]}),r.winner]);
+  const st=standingsOf(si.list,ns);L.push([],["Klasyfikacja"],["Msc","Zawodnik","Wygrane","Pkt","FIS"]);
+  st.order.forEach(n=>L.push([plOf(st,n),n,st.W[n],num(st.P[n]),st.F[n]]));
+  const csv="﻿"+L.map(r=>r.map(q).join(";")).join("\r\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download=`DSJ4-sezon-${si.s}.csv`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
+function exportPDF(S,nicks){const SI=seasonInfo();const si=SI.find(x=>x.s===(sAll(S)?SI.length:S));if(!si)return;const ns=nicks.filter(Boolean);
+  const st=standingsOf(si.list,ns),R=records(si.list);
+  const html=`<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>DSJ4 Live – sezon ${si.s}</title><style>
+    body{font:13px/1.35 "Roboto Condensed",Arial,sans-serif;color:#0d1b2a;margin:24px}h1{margin:0 0 4px;color:#0a2d6e}h2{margin:18px 0 6px;font-size:15px;color:#0a2d6e}
+    table{border-collapse:collapse;width:100%}th{background:#0a2d6e;color:#fff;font-size:11px;padding:4px;text-align:right}td{padding:4px;border-bottom:1px solid #dfe5eb;text-align:right}
+    th:nth-child(2),td:nth-child(2){text-align:left}.w{font-weight:700}@page{size:A4 landscape;margin:12mm}</style></head><body>
+    <h1>DSJ4 Live · sezon ${si.s}</h1><div>${si.done?(si.champ?`Mistrz sezonu: <b>${esc(si.champ)}</b>`:"Sezon zakończony remisem"):`Sezon w trakcie: ${si.list.length}${si.N?" / "+si.N:""} konkursów`} · ${new Date().toLocaleDateString("pl-PL")}</div>
+    <h2>Klasyfikacja</h2><table><tr><th>Msc</th><th>Zawodnik</th><th>Wygrane</th><th>Pkt</th><th>FIS</th></tr>${st.order.map(n=>`<tr><td>${plOf(st,n)}.</td><td class="w">${esc(n)}</td><td>${st.W[n]}</td><td>${fp(st.P[n])}</td><td>${st.F[n]}</td></tr>`).join("")}</table>
+    <h2>Konkursy</h2><table><tr><th>Nr</th><th>Skocznia</th>${ns.map(n=>`<th>${esc(n)}: skoki</th><th>${esc(n)}: nota</th>`).join("")}<th>Zwycięzca</th></tr>${seasonRows(si,ns).map(r=>`<tr><td>${r.nr}.</td><td>${esc(r.hill)}</td>${ns.map(n=>{const x=r.p[n];return x?`<td>${[x.q,x.s1,x.s2].filter(v=>v!=null).map(fd).join(" / ")}</td><td class="w">${x.dnq?"DNQ":f1(x.total)}</td>`:"<td>–</td><td>–</td>"}).join("")}<td class="w">${esc(r.winner)}</td></tr>`).join("")}</table>
+    <h2>Rekordy sezonu</h2><div>${[R.longest&&`Najdłuższy skok: <b>${fd(R.longest.d)} m</b> – ${esc(R.longest.n)} (${esc(hillName(R.longest.c.hill))})`,R.note&&`Najwyższa nota: <b>${f1(R.note.t)}</b> – ${esc(R.note.n)}`,R.ser&&`Najlepsza seria: <b>${f1(R.ser.pts)} pkt</b> – ${esc(R.ser.n)}`].filter(Boolean).join("<br>")}</div>
+    <script>setTimeout(()=>print(),400)<\/script></body></html>`;
+  const w=window.open("","_blank");if(!w){alert("Przeglądarka zablokowała nowe okno. Pozwól na wyskakujące okna dla tej strony.");return}w.document.open();w.document.write(html);w.document.close()}
+
 // ---------- sekcja statystyk
 function seasonBar(){const SI=seasonInfo();const box=$("seasons");if(SI.length<2){box.innerHTML="";return}
   const {S}=scopeList();box.innerHTML=`<div class="seg" role="group" aria-label="Sezon">${SI.map(x=>`<button type="button" data-se="${x.s}" aria-pressed="${S===x.s}">Sezon ${x.s}</button>`).join("")}<button type="button" data-se="all" aria-pressed="${sAll(S)}">Wszystkie</button></div>`}
 function renderStats(nicks){const {S,list}=scopeList();
-  const T=[["forma","Forma"],["bilans","Bilans"],["rekordy","Rekordy"],["warunki","Wiatr i belka"],["osiag","Osiągnięcia"],["sezon","Podsumowanie"]];
+  const T=[["kal","Kalendarz"],["forma","Forma"],["bilans","Bilans"],["rekordy","Rekordy"],["warunki","Wiatr i belka"],["osiag","Osiągnięcia"],["sezon","Podsumowanie"]];
   $("stabs").innerHTML=T.map(([id,l])=>`<button type="button" data-st="${id}" aria-pressed="${STAB===id}">${l}</button>`).join("");
   $("statcap").textContent=`STATYSTYKI · ${scopeName(S).toUpperCase()}`;
   let h="";
@@ -1268,6 +1341,7 @@ function renderStats(nicks){const {S,list}=scopeList();
       (R.hills.length?(()=>{const ns=nicks.filter(Boolean),J=allJumps(D.list);const PB={};for(const x of J){const k=rk(x.c.hill)+"|"+x.n;if(!PB[k]||x.d>PB[k].d)PB[k]=x}
         return `<table><thead><tr><th>#</th><th class="l">Skocznia</th><th>Rekord</th>${ns.map(n=>`<th>${esc(n)}<br>rekord życiowy</th>`).join("")}<th class="hide-s">Nota</th></tr></thead><tbody>${R.hills.map((H,i)=>`<tr class="click" data-c="${esc(H.dist.c.id)}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(hillName(H.hill))}<small>skakane ${H.cnt}×</small></td><td class="num">${fd(H.dist.d)} m<small>${esc(H.dist.n)} · ${where2(H.dist.c)}</small></td>${ns.map(n=>{const x=PB[H.k+"|"+n];return `<td class="num${x&&near(x.d,H.dist.d)?" best":""}">${x?`${fd(x.d)} m<small>${where2(x.c)}</small>`:"–"}</td>`}).join("")}<td class="num hide-s">${H.note?`${f1(H.note.t)}<small>${esc(H.note.n)}</small>`:"–"}</td></tr>`).join("")}</tbody></table>`})():"")}
   else if(STAB==="warunki")h=wgHTML(list,nicks,S);
+  else if(STAB==="kal")h=calHTML(nicks,S);
   else if(STAB==="osiag")h=achHTML(nicks,S);
   else h=sumHTML(S,nicks);
   $("stats").innerHTML=h}
@@ -1279,6 +1353,9 @@ $("backnow").addEventListener("click",()=>{follow=true;userTab=false;editing=nul
 $("seasons").addEventListener("click",e=>{const b=e.target.closest("[data-se]");if(!b)return;const v=b.dataset.se;SEAS=v==="all"?"all":+v;render()});
 $("stabs").addEventListener("click",e=>{const b=e.target.closest("[data-st]");if(!b)return;STAB=b.dataset.st;render()});
 $("stats").addEventListener("click",e=>{const fm=e.target.closest("[data-fm]");if(fm){FMODE=fm.dataset.fm;render();return}
+  if(e.target.id==="sumcsv"){exportCSV(+e.target.dataset.s,allNicks());return}
+  if(e.target.id==="sumpdf"){exportPDF(+e.target.dataset.s,allNicks());return}
+  const cl=e.target.closest(".cl[data-c]");if(cl){go(cl.dataset.c);return}
   if(e.target.id==="sumimg"){sumImage(+e.target.dataset.s,[...new Set([...results,...jumps].map(x=>x.nick))]);return}
   const ch=e.target.closest(".chart");if(ch){chartHover(e,ch);return}
   const r=e.target.closest("tr[data-c]");if(r)go(r.dataset.c)});
@@ -1297,6 +1374,8 @@ $("editor").addEventListener("submit",e=>{e.preventDefault();if(!editing)return;
   pub({t:"edit",nick:editing.n,comp:editing.cid,s:editing.s,d,total:t,by:ME});editing=null;
 });
 $("admin").addEventListener("click",e=>{
+  const op=e.target.closest("[data-opt]");if(op){const [n,m]=op.dataset.opt.split("|");pub({t:"opt",nick:n,mode:m,by:ME},"dsj4-opt");return}
+  if(e.target.id==="vcopy"){const i=$("vlink");i.select();try{navigator.clipboard.writeText(i.value)}catch(er){document.execCommand("copy")}e.target.textContent="Skopiowano";return}
   if(e.target.id==="seasonon"||e.target.id==="seasonoff"){pub({t:"season",after:e.target.dataset.after,on:e.target.id==="seasonon",by:ME});return}
   const g=e.target.closest("[data-grant]"),d=e.target.closest("[data-deny]");
   if(g){const [n,c]=g.dataset.grant.split("|");pub({t:"grant",nick:n,comp:c,by:ME})}
