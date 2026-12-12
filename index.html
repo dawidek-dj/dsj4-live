@@ -128,14 +128,6 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 .pb{display:block;font-weight:800;font-size:13px;margin-top:2px;color:light-dark(#8a6500,#e0a800)}
 .shb{background:var(--head2)}
 /* wygląd "jak aplikacja live": ramka bieżącego skoku i pełny ranking */
-.lv{border:5px solid #0a2d6e;border-radius:12px;overflow:hidden;background:var(--card)}
-.lv table{border-radius:0;font-size:15px}.lv th{background:#0a2d6e}.lv td{padding:7px 6px}
-.lv .side{background:#0a2d6e;color:#fff;font-weight:700;text-align:center;width:84px;font-size:14px}
-.lv .gh th{background:#8d949c;color:#fff;font-weight:700;font-size:13px;text-align:center}.lv .gv td{text-align:center;font-size:16px}
-.lv .tbt{color:var(--acc);font-weight:800}.lv .dotr{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--acc);vertical-align:-3px;margin-left:8px}
-.lv tr.cur td{background:var(--hl)}.lv tr.cur td.side{background:#14408f}
-.rkg{margin-top:8px}.rkg td.rk{background:var(--green);color:#0b2a00}.rkg tr.isme td{box-shadow:inset 0 2px 0 var(--gold),inset 0 -2px 0 var(--gold)}
-.rkg td small{display:block}
 .wm{background:var(--card);border-radius:12px;padding:8px 10px;margin-top:8px}.wm svg{display:block;width:100%;height:auto}
 .wm .wt{font-size:12px;font-weight:700;color:var(--mut);letter-spacing:.04em}.wm .hill{fill:none;stroke:var(--mut);stroke-width:3;stroke-linecap:round}
 .wm .gnd{fill:light-dark(#e8eef4,#1a2430)}.wm .kp{stroke:#e30613;stroke-width:2}.wm .hsp{stroke:var(--gold);stroke-width:2}.wm text{font-size:11px;font-weight:700;fill:var(--ink)}.wm .ax{fill:var(--mut);font-weight:400}
@@ -152,11 +144,10 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 .tvx{position:fixed;bottom:10px;right:10px;z-index:40;font-weight:700;border:0;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;min-height:40px;padding:0 12px;cursor:pointer}
 body.tv .nav button,body.tv .back,body.tv .tabs,body.tv #view,body.tv #stcap,body.tv #seasons,body.tv #standings,body.tv #legend,body.tv #editor,body.tv #ticker,
 body.tv #statcap,body.tv #stabs,body.tv #stats,body.tv #chatbox,body.tv #chatcap,body.tv #compscap,body.tv #comps,body.tv #admin,body.tv #sesscap,body.tv #session,body.tv footer,body.tv .ed{display:none!important}
-body.tv main{max-width:1500px}body.tv #viewsw{display:none}
+body.tv main{max-width:1500px}
 body.tv .duel:has(.fis){grid-template-columns:repeat(auto-fit,minmax(440px,1fr))}
 @media(min-width:1100px){body.tv main,body.tv .bar{zoom:1.35}}
 </style>
-<div id="viewsw"></div>
 <div id="beat"></div>
 <div id="duelbar"></div>
 <div id="duel"></div>
@@ -313,7 +304,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-18";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-20";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -432,6 +423,18 @@ const HILLS=["Bischofshofen","Innsbruck","Garmisch-Partenkirchen","Oberstdorf","
 const lettersOnly=x=>fold(x).replace(/[^a-z]/g,"");
 function lev(a,b){const m=a.length,n=b.length;let pr=Array.from({length:n+1},(_,i)=>i);
   for(let i=1;i<=m;i++){const cu=[i];for(let j=1;j<=n;j++)cu[j]=Math.min(pr[j]+1,cu[j-1]+1,pr[j-1]+(a[i-1]===b[j-1]?0:1));pr=cu}return pr[n]}
+// skocznie z gry (DSJ4, liga światowa): numer HS z ekranu jest czytany pewnie (wzorce cyfr), a nazwa przez
+// rozpoznawanie tekstu bywa ucięta ("młterndorf", "oren"), więc nazwę bierzemy z tej listy po HS
+const DSJ4_HILLS={200:["Bad Mitterndorf"],78:["Bischofshofen"],142:["Bischofshofen","Garmisch-Partenkirchen","Kuusamo"],137:["Engelberg"],
+  205:["Harrachov"],140:["Klingenthal","Lillehammer"],127:["Kuopio"],130:["Lahti"],100:["Lillehammer","Park City"],213:["Oberstdorf"],
+  134:["Park City","Sapporo","Wisła","Zakopane"],215:["Planica"],104:["Val di Fiemme"],135:["Val di Fiemme"],98:["Villach"],147:["Willingen"],94:["Zakopane"]};
+function dsjHill(hs,name,f){const cs=DSJ4_HILLS[hs];if(!cs)return name;if(cs.includes(name))return name;
+  // nazwa dobrze odczytana i znana, ale spoza tej listy (np. własna skocznia z tym samym HS): zostaje
+  if(HILLS.includes(name)&&!cs.includes(name)&&f.length>=6)return name;
+  if(!f)return cs.length===1?cs[0]:name;
+  const sc=c=>{const l=lettersOnly(c);if(f.length>=3&&l.includes(f))return 0;return lev(f,l)/Math.max(l.length,f.length)};
+  let best=null,bs=9;for(const c of cs){const v=sc(c);if(v<bs){bs=v;best=c}}
+  return cs.length===1||bs<=0.6?best:name}
 const hillCache=new Map();
 function cleanHill(h){h=String(h||"");if(hillCache.has(h))return hillCache.get(h);
   const ms=[...h.matchAll(/(HS|K)\s?(\d{2,3})/gi)],m=ms.at(-1);
@@ -442,6 +445,7 @@ function cleanHill(h){h=String(h||"");if(hillCache.has(h))return hillCache.get(h
     if(best&&bd<=Math.max(1,Math.floor(f.length/6)))name=best}
   else{const k=HILLS.find(k=>lettersOnly(k)===f);if(k)name=k}
   if(!HILLS.includes(name)&&f.length>=3){const pre=HILLS.filter(k=>lettersOnly(k).startsWith(f)&&/\s|-/.test(k));if(pre.length===1)name=pre[0]}
+  if(m)name=dsjHill(+m[2],name,f);
   const out=(name+(m?` ${m[1].toUpperCase()}${m[2]}`:"")).trim()||h;hillCache.set(h,out);return out}
 // ten sam skok wysłany dwa razy (te same odległości i nota w ciągu kilku minut): zostaje pierwszy odczyt
 const sameDists=(a,b)=>{const x=a.dists?.length?a.dists:[a.dist],y=b.dists?.length?b.dists:[b.dist];return x.length===y.length&&x.every((d,i)=>near(d,y[i]))};
@@ -459,8 +463,20 @@ function nowState(n){const t=Date.now()/1000;const ev=[];
   const e=ev.sort((a,b)=>b.ts-a.ts)[0];
   if(!e||t-e.ts>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&t-h.ts<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
   let L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
-  if(e.s==="menu"&&hm&&hm.ts>=e.ts-60)L=`w menu · następny konkurs: ${hillName(cleanHill(hm.hill))}`;
+  if(e.s==="menu")L="w menu · "+menuWhere(n);
   if(e.s==="lot"&&t-e.ts>90)return null;return L?{s:e.s,txt:L,ts:e.ts,x:e.x}:null}
+// w menu: przed jakim konkursem jest gracz (numer w sezonie, skocznia, faza)
+function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.list?.find(x=>x.id===v.id);const P=c&&c.p[n];
+  // skocznia z ekranu "Następne zawody" (program wysyła ją, gdy ten ekran jest otwarty), nowsza niż ostatni skok gracza
+  const after=v?v.t1:0;const hm=states.filter(x=>x.nick===n&&x.hill&&x.ts>after).at(-1)||ctrl.filter(x=>x.t==="hill"&&x.nick===n&&x.ts>after).at(-1);
+  const moved=hm&&(hk(cleanHill(hm.hill))!==hk(c?.hill)||P?.max>=2);   // ekran "Następne zawody" z inną skocznią = już po tym konkursie
+  if(P&&!P.done&&!c.prov&&P.max<2&&!moved){const nx=nextStep(c,n);return `w trakcie ${where2(c)} ${hillName(c.hill)}${nx?` · następnie: ${nx}`:""}`}
+  const N=wcN();let se=c?c.season:1,sn=c?c.sn+1:1;if(c&&(seasonBreaks().has(c.id)||(N&&c.sn>=N))){se++;sn=1}
+  const tag=`${se>1||multiS()?`S${se} `:""}K${sn}`;
+  let hill=hm?hillName(cleanHill(hm.hill)):"",src="";
+  if(!hill){const rc=D.list?.find(x=>x.season===se&&x.sn===sn&&!(x.prov&&x.hill===NEWHILL));if(rc){hill=hillName(rc.hill);src=" (tam skacze już rywal)"}}
+  const q=ctrl.filter(x=>x.t==="hello"&&x.nick===n&&typeof x.q==="boolean").at(-1)?.q;
+  return `przed konkursem ${tag}${hill?` · ${hill}${src}`:" · skocznia pojawi się na ekranie „Następne zawody”"}${q===true?" · najpierw kwalifikacje":q===false?" · od 1. serii":""}`}
 // belka i wiatr dla paska na żywo: "BELKA 16 (TRENER −1, Z 17) · WIATR 2.4 M/S W PLECY"
 function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:(x.gate_change<0?-x.gate_change:0);
   const st=c?(x.gate_start!=null&&x.gate<x.gate_start?x.gate_start:x.gate+c):null;
@@ -768,7 +784,7 @@ function render(){
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)sr.push(row(`${s}. SERIA`,a,pts(P,s),serBest(C,s)===n))}
     const ar=activeRun(n);const live=ar&&!P.done&&C.v[n]?.runs.includes(ar)?ar:null;const ns=!P.done&&nowState(n);
     const liveTxt=live?`W LOCIE${runPhase(C,n).toUpperCase()} · ${gateWindLive(live)}`
-      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()}${ns.x&&ns.x.gate!=null?" · "+gateWindLive(ns.x):" · ODLICZANIE"}`:ns&&ns.s==="menu"?"W MENU GRY":"";
+      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()}${ns.x&&ns.x.gate!=null?" · "+gateWindLive(ns.x):" · ODLICZANIE"}`:ns&&ns.s==="menu"?ns.txt.toUpperCase():"";
     return `<div class="pc fis${win?" win":""}">
       <div class="ft"><div class="rk num">${rk??"–"}</div><div class="who"><div class="nm">${flagOf(n)} ${esc(n)}${meTag(n)}</div><small>${esc(ph)}${rk&&!rkFin?" · MIEJSCE PO LĄDOWANIU":""}</small></div>
         <div class="dd num">${last&&last.d!=null?fd(last.d)+"<small>m</small>":"–"}</div><div class="tp num">${tot!=null?f1(tot):"–"}</div></div>
@@ -776,8 +792,6 @@ function render(){
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
       <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
-  if(VIEW==="app"){$("beat").innerHTML="";$("duel").innerHTML=appView(C,nicks)+windMap(C,nicks)+hillRecLine(C)}
-  $("viewsw").innerHTML=`<div class="seg" role="group" aria-label="Wygląd" style="margin:6px 0"><button type="button" data-view="fis" aria-pressed="${VIEW!=="app"}">Karty FIS</button><button type="button" data-view="app" aria-pressed="${VIEW==="app"}">Jak aplikacja live</button></div>`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
@@ -1323,44 +1337,6 @@ const luckWord=v=>v<=-0.5?"szczęście":v>=0.5?"pech":"neutralnie";
 function luckGauge(v,cnt){if(v==null)return `<span class="legend" style="margin:0">brak danych o wietrze</span>`;
   const w=Math.min(50,Math.abs(v)/Math.max(10,Math.abs(v))*50);
   return `<div class="lg2"><span>szczęście</span><div class="tr"><i style="${v<0?"right:50%;background:#2bb673":"left:50%;background:#e30613"};width:${w}%"></i></div><span>pech</span></div><b class="num">${sg(v)} pkt · ${luckWord(v)}</b>${cnt?` <small class="legend">(${cnt} skoków)</small>`:""}`}
-// ---------- wygląd "jak aplikacja live" (przełączany): na górze ramka bieżącego skoku, pod nią ranking z belką, wiatrem, odległością i notą
-let VIEW=store.get("dsj4live:view")||"fis";
-function distPts(d,H){if(d==null||!H||!H.k||!H.mv)return null;return (H.k>=170?120:60)+(d-H.k)*H.mv}
-function appView(C,nicks){const H=hillCalc(C.hill);const ps=nicks.filter(n=>C.p[n]||activeRun(n));
-  // kto jest teraz w centrum: skaczący na żywo, a jak nikt, to ostatni skok w tym konkursie
-  let cur=null,live=null;
-  for(const n of nicks){const P=C.p[n];if(P?.done)continue;const ar=activeRun(n);const ns=nowState(n);
-    const x=ar&&C.v[n]?.runs.includes(ar)?ar:ns?.s==="belka"&&(D.visits[n]||[]).at(-1)===C.v[n]?ns.x:null;if(x){cur=n;live=x;break}}
-  let lastA=null;if(!cur){let bt=-1;for(const n of nicks){const P=C.p[n];if(!P)continue;for(const [s,a] of [[0,P.qual],...Object.entries(P.s).map(([k,v])=>[+k,v])])if(a&&a.j&&a.j.ts>bt){bt=a.j.ts;cur=n;lastA={a,s}}}}
-  const P=cur&&C.p[cur];const j=lastA?.a.j;
-  const tb=cur&&live?toBeat(C,nicks,cur):null;
-  const others=nicks.filter(n=>n!==cur&&C.p[n]&&!C.p[n].done);
-  const rowP=(n,lab,cls)=>{const Q=C.p[n];const t=Q?(Q.max?Q.total:Q.qual?.total):null;const a=Q?(Q.max?Q.s[Q.max]:Q.qual):null;const r=a?(a.place??a.lplace):null;
-    return `<tr class="${cls||""}"><td class="side">${lab}</td><td class="l nm">${flagOf(n)} ${esc(n)}${meTag(n)}</td><td class="num pts">${!live||n!==cur?f1(t):""}</td><td class="num">${(!live||n!==cur)&&r?r:""}</td></tr>`};
-  const top=`<table><thead><tr><th></th><th class="l">Gracz</th><th>Pkt</th><th>Msc</th></tr></thead><tbody>
-    ${others.slice(0,1).map(n=>rowP(n,"Następny")).join("")}
-    ${cur?rowP(cur,live?"⛷ na belce":"⛷ skoczył","cur"):""}
-    <tr><td class="side">Do pobicia</td><td class="l" colspan="3">${tb&&!tb.sure?`<span class="tbt num">${tb.dist!=null?Math.max(0,tb.dist).toFixed(1)+" m":f1(tb.need)+" pkt"}</span><span class="dotr"></span> <small class="legend">${esc(tb.who)} ${f1(tb.T)} pkt</small>`:tb&&tb.sure?`<span class="tbt">prowadzenie pewne</span>`:"<span class=\"dotr\"></span>"}</td></tr></tbody></table>`;
-  const ws=live?.wind_ms??(j?runOf(j)?.wind_ms:null),wd=live?.wind_dir??(j?runOf(j)?.wind_dir:null);
-  const gate=live?live.gate:j?.gate,wp=j?.wind_pts,gp=live?live.gate_pts:j?.gate_pts;
-  const d=lastA?.a.d??null,dp=distPts(d,H);
-  const sp=lastA?(lastA.s===0?lastA.a.total:pts(P,lastA.s)):null;
-  const jud=sp!=null&&dp!=null?sp-dp-(wp||0)-(gp||0):null;
-  const fmtW=ws!=null?`${ws}${wd?`<small class="legend">${wd==="head"?"pod narty":"w plecy"}</small>`:""}`:"–";
-  const grid=`<table><tbody><tr class="gh"><th>Wiatr<br>m/s</th><th>Belka</th><th>W./B.<br>rekomp.</th><th>Odl.<br>m</th><th>Pkt za<br>odl.</th></tr>
-    <tr class="gv"><td class="num">${fmtW}</td><td class="num">${gate??"–"}${(live?coachOfRun(live):coachOf(j))?`<small class="legend">trener −${live?coachOfRun(live):coachOf(j)}</small>`:""}</td><td class="num">${wp!=null||gp!=null?`${wp!=null?f1(wp):"–"}/${gp!=null?f1(gp):"0.0"}`:"–"}</td><td class="num">${live?"":fd(d)}</td><td class="num">${live||dp==null?"":(H.est?"≈":"")+f1(dp)}</td></tr>
-    <tr class="gh"><th colspan="3">Noty sędziów (wyliczone)</th><th>Faza</th><th>Pkt<br>serii</th></tr>
-    <tr class="gv"><td colspan="3" class="num">${live?"":jud!=null?`${H.est?"≈":""}${f1(jud)}`:"–"}</td><td>${live?esc(runPhase(C,cur).replace(/[()]/g,"").trim()||"skok"):lastA?(lastA.s?lastA.s+". seria":"kwal."):"–"}</td><td class="num pts">${live?"":f1(sp)}</td></tr></tbody></table>`;
-  // ranking: ostatnia seria, każdy wiersz kompletny
-  const mS=Math.max(0,...nicks.map(n=>C.p[n]?.max||0));const s=mS||0;
-  const rows=nicks.filter(n=>C.p[n]).map(n=>{const Q=C.p[n];const a=s?Q.s[s]:Q.qual;return {n,Q,a,t:s?Q.s[s]?.total??null:Q.qual?.total??null,sp:a?(s?pts(Q,s):a.total):null}}).sort((x,y)=>(y.t??-1e9)-(x.t??-1e9));
-  const rk=`<table class="rkg"><thead><tr><th>Msc</th><th class="l">Gracz</th><th>Belka</th><th>Wiatr</th><th>Odl.</th><th>Nota<br>${s?s+". seria":"kwal."}</th><th>Razem</th></tr></thead><tbody>${rows.map((r,i)=>{const jj=r.a?.j;const rw=jj?runOf(jj):null;
-    return `<tr class="${r.n===ME?"isme":""}"><td class="rk num">${r.t!=null?i+1:""}</td><td class="l nm">${flagOf(r.n)} ${esc(r.n)}${r.a?`<small>${esc(plcTxt(r.a))}</small>`:""}</td>
-      <td class="num">${jj?.gate??"–"}${coachOf(jj)?`<small>z ${jj.gate_start}</small>`:""}</td><td class="num">${jj?.wind_pts!=null?sg(jj.wind_pts):"–"}${rw?.wind_ms!=null?`<small>${rw.wind_ms} m/s</small>`:""}</td>
-      <td class="num">${r.a?fd(r.a.d):"–"}</td><td class="num">${f1(r.sp)}</td><td class="pts num">${f1(r.t)}</td></tr>`}).join("")}</tbody></table>`;
-  return `<div class="lv">${top}${grid}</div>${rk}<p class="legend">Noty sędziów tablica wylicza: punkty serii − punkty za odległość − wiatr − belka${H?.est?" (≈ szacunkowo, bez danych z ekranu „Następne zawody”)":""}. Gra nie podaje not poszczególnych sędziów ani prędkości.</p>`}
-function coachOfRun(x){return x&&x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:0}
-document.addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(!b)return;VIEW=b.dataset.view;store.set("dsj4live:view",VIEW);render()});
 // ---------- mapa wiatru: gra pokazuje jeden wiatr (siła na starcie + strzałka), więc na profilu skoczni
 // rysujemy wiatr każdego skoku w tym konkursie (start i punkty z ramki), a pod spodem historię skoczni
 function windMap(C,nicks){const ev=[];
