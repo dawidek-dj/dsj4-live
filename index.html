@@ -125,6 +125,7 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 .du .tr i{position:absolute;top:0;bottom:0;border-radius:4px}.du .tr:after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mut)}
 .du .ds{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mut)}.du .ds b{color:var(--ink)}
 .du .dp{font-size:13px;font-weight:700;color:var(--head2)}
+.fall{font-size:11px;font-weight:800;color:#fff;background:#e30613;border-radius:4px;padding:1px 5px;vertical-align:2px}
 .pb{display:block;font-weight:800;font-size:13px;margin-top:2px;color:light-dark(#8a6500,#e0a800)}
 .shb{background:var(--head2)}
 /* wygląd "jak aplikacja live": ramka bieżącego skoku i pełny ranking */
@@ -304,7 +305,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-21";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-23";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -724,7 +725,7 @@ function currentId(){
   let best=null,bt=-1;for(const vs of Object.values(D.visits)){const v=vs.at(-1);if(v&&v.t1>bt){bt=v.t1;best=v.id}}return best;
 }
 function render(){
-  ident();D=build();renderChat();
+  ident();D=build();markFalls(D);renderChat();
   // gracze: także ci, którzy dopiero włączyli program (hello), są w menu albo ruszyli z belki bez skoku
   const nicks=[...new Set([...results,...jumps,...runs,...states,...ctrl.filter(c=>c.t==="hello"&&c.ts>=resetAt)].map(x=>x.nick).filter(Boolean))].sort((a,b)=>a===ME?-1:b===ME?1:a.localeCompare(b));
   const N=wcN();
@@ -779,7 +780,7 @@ function render(){
       if(lj.gate!=null)comp.push(`<span><i>BELKA</i> ${lj.gate}${c?` <em>trener −${c}</em>`:""}${lj.gate_pts!=null&&lj.gate_pts!==0?` <b>${sg(lj.gate_pts)}</b>`:c?` <b>0</b>`:""}</span>`);
       if(lj.wind_pts!=null)comp.push(`<span><i>WIATR</i> <b>${sg(lj.wind_pts)}</b></span>`);else if(lj.boxes===false)comp.push(`<span><i>BEZ PRZELICZNIKÓW</i></span>`);
       const h=hs95(lj,C.hill);if(h&&/poniżej/.test(h))comp.push(`<span><i>PONIŻEJ 95% HS</i></span>`)}
-    const sr=[];const row=(lab,a,p,best)=>`<tr${best?' class="bw"':""}><th>${lab}</th><td class="num">${fd(a.d)} m</td><td class="num">${f1(p)}</td><td class="num">${a.place?a.place+".":a.lplace?a.lplace+".*":""}</td></tr>`;
+    const sr=[];const row=(lab,a,p,best)=>`<tr${best?' class="bw"':""}><th>${lab}</th><td class="num">${fd(a.d)} m${fallMark(a)}${a.fall?' <span class="fall">UPADEK</span>':""}</td><td class="num">${f1(p)}</td><td class="num">${a.place?a.place+".":a.lplace?a.lplace+".*":""}</td></tr>`;
     if(P.qual)sr.push(row("KWAL.",P.qual,P.qual.total,serBest(C,0)===n));
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)sr.push(row(`${s}. SERIA`,a,pts(P,s),serBest(C,s)===n))}
     const ar=activeRun(n);const live=ar&&!P.done&&C.v[n]?.runs.includes(ar)?ar:null;const ns=!P.done&&nowState(n);
@@ -787,11 +788,11 @@ function render(){
       :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()}${ns.x&&ns.x.gate!=null?" · "+gateWindLive(ns.x):" · ODLICZANIE"}`:ns&&ns.s==="menu"?ns.txt.toUpperCase():"";
     return `<div class="pc fis${win?" win":""}">
       <div class="ft"><div class="rk num">${rk??"–"}</div><div class="who"><div class="nm">${flagOf(n)} ${esc(n)}${meTag(n)}</div><small>${esc(ph)}${rk&&!rkFin?" · MIEJSCE PO LĄDOWANIU":""}</small></div>
-        <div class="dd num">${last&&last.d!=null?fd(last.d)+"<small>m</small>":"–"}</div><div class="tp num">${tot!=null?f1(tot):"–"}</div></div>
+        <div class="dd num">${last&&last.d!=null?fd(last.d)+"<small>m"+fallMark(last)+"</small>":"–"}</div><div class="tp num">${tot!=null?f1(tot):"–"}</div></div>
       ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
-      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
+      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
@@ -801,7 +802,7 @@ function render(){
   // ostatnie skoki (ze wszystkich konkursów, z opisem)
   const lj=uniqJumps().sort((a,b)=>b.ts-a.ts).slice(0,5);
   $("ticker").innerHTML=lj.length?`<div class="cap">OSTATNIE SKOKI (ODCZYT Z EKRANU)</div><table><tbody>${
-    lj.map(j=>`<tr class="click" data-c="${esc(j._cid||"")}"><td class="rk num">${j.place?j.place+".":"–"}</td><td class="l nm">${esc(j.nick)}${meTag(j.nick)}<small>Konkurs ${j._c||"?"} · ${esc(j._hill||j.hill||"")} · ${esc(j._ph||"seria ?")}</small><small>${esc(gateText(j,j._hill)||"–")}</small></td><td class="num">${fd(j.dist)} m<small>nota ${f1(j.total)}</small></td><td>${img(j)}</td></tr>`).join("")}</tbody></table>`:"";
+    lj.map(j=>`<tr class="click" data-c="${esc(j._cid||"")}"><td class="rk num">${j.place?j.place+".":"–"}</td><td class="l nm">${esc(j.nick)}${meTag(j.nick)}<small>Konkurs ${j._c||"?"} · ${esc(j._hill||j.hill||"")} · ${esc(j._ph||"seria ?")}</small><small>${esc(gateText(j,j._hill)||"–")}</small></td><td class="num">${fd(j.dist)} m${j.fall||j._fall?"*":""}<small>nota ${f1(j.total)}</small></td><td>${img(j)}</td></tr>`).join("")}</tbody></table>`:"";
   $("comps").innerHTML=`<table><thead><tr><th>Nr</th><th class="l">Skocznia</th><th class="l">Wynik</th></tr></thead><tbody>${
     D.list.slice().reverse().map((c,i,a)=>{const grp=multiS()&&(i===0||a[i-1].season!==c.season)?`<tr class="grp"><td colspan="3">SEZON ${c.season}</td></tr>`:"";const r=nicks.filter(n=>c.p[n]).map(n=>`${esc(n)} ${c.p[n].dnq?"DNQ":f1(c.p[n].total)}`).join(" – ");
       const w=c.winner&&c.winner!=="="?`<span class="w">${esc(c.winner)} +1</span>`:c.winner==="="?`<span class="w">remis, po ½</span>`:"";
@@ -926,7 +927,7 @@ function renderTable(C,nicks,t){
     let head=`<th>Msc</th><th class="l">Zawodnik</th>`;for(let s=1;s<=mS;s++)head+=`<th>${s}. seria<br>odl. / pkt</th>`;head+=`<th>Nota</th><th class="hide-s">Strata</th>`;
     $("table").innerHTML=`<table><thead><tr>${head}</tr></thead><tbody>${rows.map(({n,P},i)=>{
       if(!P.max)return `<tr><td></td><td class="l nm">${esc(n)}${meTag(n)}</td><td class="wait" colspan="${mS+2}">${P.dnq?"bez awansu z kwalifikacji":"jeszcze nie skakał w konkursie"}</td></tr>`;
-      let cells="";for(let s=1;s<=mS;s++){const a=P.s[s];cells+=a?`<td class="num${serBest(C,s)===n?" best":""}">${fd(a.d)}<small>${f1(pts(P,s))}</small></td>`:`<td><small>–</small></td>`}
+      let cells="";for(let s=1;s<=mS;s++){const a=P.s[s];cells+=a?`<td class="num${serBest(C,s)===n?" best":""}">${fd(a.d)}${fallMark(a)}<small>${f1(pts(P,s))}</small></td>`:`<td><small>–</small></td>`}
       const gap=i&&top&&P.max===top.max&&top.total!=null&&P.total!=null?"−"+f1(top.total-P.total):"";
       return `<tr class="${i===0&&rows.length>1&&C.winner!=="="?"lead":""}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(n)}${meTag(n)}<small>${esc(plcTxt(P.s[P.max]))}</small></td>${cells}<td class="pts num">${f1(P.total)}</td><td class="num hide-s">${gap}</td></tr>`}).join("")}</tbody></table>`;
     $("legend").textContent="Zielona liczba: lepszy w tej serii. Punkt do klasyfikacji dostaje wyższa nota łączna po ostatniej serii (remis po ½).";
@@ -940,8 +941,8 @@ function renderTable(C,nicks,t){
   $("table").innerHTML=`<table><thead><tr><th>Msc</th><th class="l">Zawodnik</th><th>Odl.</th><th>Belka</th><th>Wiatr</th><th>Pkt</th><th class="hide-s">Strata</th></tr></thead><tbody>${
     rows.map((r,i)=>!r.a?`<tr><td></td><td class="l nm">${esc(r.n)}${meTag(r.n)}${edBtn(r.n,s)}</td><td class="wait" colspan="5">jeszcze nie skakał</td></tr>`:
     `<tr class="${i===0&&rows.length>1?"lead":""}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(r.n)}${meTag(r.n)}${edBtn(r.n,s)}<small>${esc(plcTxt(r.a))}${r.a.edited?" · poprawione":""}</small>${r.a.j&&hs95(r.a.j,C.hill)?`<small>${esc(hs95(r.a.j,C.hill))}</small>`:""}</td>
-     <td class="num">${fd(r.a.d)}</td><td class="num">${gateCell(r.a.j)}</td><td class="num">${windCell(r.a.j)}</td><td class="pts num">${f1(r.p)}</td><td class="num hide-s">${i&&top!=null&&r.p!=null?"−"+f1(top-r.p):""}</td></tr>`).join("")}</tbody></table>`;
-  $("legend").textContent="Pkt: nota za skok w tej serii, z punktami za belkę i wiatr. * Miejsce zaraz po lądowaniu; końcowe pojawi się po eksporcie statystyk.";
+     <td class="num">${fd(r.a.d)}${fallMark(r.a)}</td><td class="num">${gateCell(r.a.j)}</td><td class="num">${windCell(r.a.j)}</td><td class="pts num">${f1(r.p)}</td><td class="num hide-s">${i&&top!=null&&r.p!=null?"−"+f1(top-r.p):""}</td></tr>`).join("")}</tbody></table>`;
+  $("legend").textContent="Pkt: nota za skok w tej serii, z punktami za belkę i wiatr. * przy miejscu: zaraz po lądowaniu, końcowe pojawi się po eksporcie statystyk. * przy odległości: upadek (nie liczy się do rekordów).";
 }
 function renderEditor(C){
   const box=$("editor");
@@ -1135,9 +1136,19 @@ function hsC(c){const h=hillData(c.hill);return h?.hs||hsOf(c.hill)}
 function rk(h){const f=fold(hillName(h).replace(/HS\s?\d+/i,"")).match(/[a-z]{3,}/);return (f?f[0]:"")+"|"+hk(h)}
 function catOf(c){const hs=hsC(c);if(!hs)return "inne";return hs<110?"normalne":hs<185?"duże":"mamuty"}
 const avg=v=>v.length?v.reduce((p,q)=>p+q,0)/v.length:null;
-function allJumps(list){const out=[];for(const c of list)for(const [n,P] of Object.entries(c.p)){
-  if(P.qual&&P.qual.d!=null)out.push({n,d:P.qual.d,c,s:0,j:P.qual.j});
-  for(const [s,a] of Object.entries(P.s))if(a.d!=null)out.push({n,d:a.d,c,s:+s,j:a.j,pts:pts(P,+s)})}return out}
+// noFall: bez upadków (skok niewylądowany nie liczy się do żadnych rekordów)
+function allJumps(list,noFall){const out=[];for(const c of list)for(const [n,P] of Object.entries(c.p)){
+  if(P.qual&&P.qual.d!=null&&!(noFall&&P.qual.fall))out.push({n,d:P.qual.d,c,s:0,j:P.qual.j,fall:!!P.qual.fall});
+  for(const [s,a] of Object.entries(P.s))if(a.d!=null&&!(noFall&&a.fall))out.push({n,d:a.d,c,s:+s,j:a.j,pts:pts(P,+s),fall:!!a.fall})}return out}
+// upadek: program widzi gwiazdkę przy odległości na pasku gry (fall=true), a gdy jej nie złapie, tablica liczy
+// noty sędziów: punkty serii − punkty za odległość − wiatr − belka; przy upadku wychodzi ich dużo mniej niż ~50
+function distPts(d,H){if(d==null||!H||!H.k||!H.mv)return null;return (H.k>=170?120:60)+(d-H.k)*H.mv}
+function judOf(C,P,s,a){const H=hillCalc(C.hill);const sp=s?pts(P,s):a.total;const dp=distPts(a.d,H);
+  if(sp==null||dp==null)return null;return {v:sp-dp-(a.j?.wind_pts||0)-(a.j?.gate_pts||0),est:!!H.est}}
+function markFalls(D){for(const C of D.list)for(const P of Object.values(C.p))for(const [s,a] of [[0,P.qual],...Object.entries(P.s).map(([k,v])=>[+k,v])]){
+  if(!a||a.d==null)continue;if(a.j?.fall){a.fall=true;continue}
+  const jd=judOf(C,P,s,a);a.fall=!!(jd&&jd.v<(jd.est?32:40));if(a.j)a.j._fall=a.fall}}
+const fallMark=a=>a&&a.fall?"*":"";
 function standingsOf(list,nicks){const P={},F={},W={},H={};for(const n of nicks||[]){P[n]=F[n]=W[n]=H[n]=0}
   for(const c of list){for(const n of Object.keys(c.p)){H[n]=(H[n]||0)+1;P[n]??=0;F[n]??=0;W[n]??=0}
     for(const [n,v] of Object.entries(c.pts||{}))P[n]+=v;for(const [n,v] of Object.entries(c.fis||{}))F[n]+=v;if(c.winner&&c.winner!=="=")W[c.winner]++}
@@ -1153,7 +1164,7 @@ function scopeList(){const cur=D.list.find(c=>c.id===currentId());const S=SEAS==
 const scopeName=S=>sAll(S)?"wszystkie sezony":`sezon ${S}`;
 
 // ---------- rekordy
-function records(list){const J=allJumps(list);const hills={},order=[];
+function records(list){const J=allJumps(list,true);const hills={},order=[];
   for(const x of J){const k=rk(x.c.hill);if(!hills[k]){hills[k]={k,hill:x.c.hill,dist:null,note:null,cnt:0};order.push(k)}const H=hills[k];
     if(!H.dist||x.d>H.dist.d)H.dist={d:x.d,n:x.n,c:x.c,s:x.s};if(hillName(x.c.hill).length>hillName(H.hill).length)H.hill=x.c.hill}
   for(const c of list){const H=hills[rk(c.hill)];if(H)H.cnt++;for(const [n,P] of Object.entries(c.p))if(P.done&&P.max&&P.total!=null&&H&&(!H.note||P.total>H.note.t))H.note={t:P.total,n,c}}
@@ -1164,10 +1175,10 @@ function records(list){const J=allJumps(list);const hills={},order=[];
 const phase=s=>s?`${s}. seria`:"kwal.";
 // rekordy życiowe graczy na skoczni (wszystkie sezony), do konkursu C włącznie
 function personal(C,upTo){const k=rk(C.hill),pb={};
-  for(const x of allJumps(D.list.filter(c=>rk(c.hill)===k&&(upTo?c.n<=C.n:c.n<C.n))))if(!pb[x.n]||x.d>pb[x.n].d)pb[x.n]={d:x.d,c:x.c,s:x.s};return pb}
+  for(const x of allJumps(D.list.filter(c=>rk(c.hill)===k&&(upTo?c.n<=C.n:c.n<C.n)),true))if(!pb[x.n]||x.d>pb[x.n].d)pb[x.n]={d:x.d,c:x.c,s:x.s};return pb}
 // nowy rekord życiowy na tej skoczni w tym konkursie (tylko gdy gracz skakał tu już wcześniej)
 function newPB(C,n){const P=C.p[n];if(!P)return null;const bef=personal(C,false)[n];if(!bef)return null;
-  let best=null;for(const a of [P.qual,...Object.values(P.s)])if(a&&a.d!=null&&(!best||a.d>best))best=a.d;
+  let best=null;for(const a of [P.qual,...Object.values(P.s)])if(a&&a.d!=null&&!a.fall&&(!best||a.d>best))best=a.d;
   return best!=null&&best>bef.d+0.001?{d:best,old:bef.d}:null}
 function hillRecLine(C){const R=records(D.list.filter(c=>c.n<=C.n));const H=R.hills.find(h=>h.k===rk(C.hill));if(!H||!H.dist)return "";
   const here=H.dist.c.id===C.id,before=D.list.some(c=>c.n<C.n&&rk(c.hill)===rk(C.hill));
@@ -1499,7 +1510,7 @@ function cmpHTML(nicks){const SI=seasonInfo();const ns=nicks.filter(Boolean);if(
 // ---------- seria rekordów osobistych: konkursy, w których gracz pobił swój rekord na skoczni (na nowych skoczniach seria trwa dalej)
 function pbStats(n,list){const best={};let cur=0,max=0,cnt=0;const per={};
   for(const c of D.list){const P=c.p[n];if(!P)continue;const k=rk(c.hill);let m=null;
-    for(const a of [P.qual,...Object.values(P.s)])if(a&&a.d!=null&&(m==null||a.d>m))m=a.d;if(m==null)continue;
+    for(const a of [P.qual,...Object.values(P.s)])if(a&&a.d!=null&&!a.fall&&(m==null||a.d>m))m=a.d;if(m==null)continue;
     if(best[k]!=null){if(m>best[k]+0.001){cur++;max=Math.max(max,cur);if(list.includes(c)){cnt++;per[c.id]=true}}else cur=0}
     best[k]=Math.max(best[k]??0,m)}
   return {cur,max,cnt,per}}
@@ -1586,7 +1597,7 @@ function renderStats(nicks){const {S,list}=scopeList();
   else if(STAB==="bilans")h=h2hHTML(list,nicks,S);
   else if(STAB==="rekordy"){const R=records(D.list);
     h=`<p class="legend">Nasze rekordy ze wszystkich sezonów. Najdłuższy skok: ${R.longest?`<b>${fd(R.longest.d)} m</b> – ${esc(R.longest.n)} (${where2(R.longest.c)}, ${esc(hillName(R.longest.c.hill))})`:"–"}${R.ser?` · najlepsza seria: <b>${f1(R.ser.pts)} pkt</b> – ${esc(R.ser.n)}`:""}${R.note?` · najwyższa nota: <b>${f1(R.note.t)}</b> – ${esc(R.note.n)}`:""}</p>`+
-      (R.hills.length?(()=>{const ns=nicks.filter(Boolean),J=allJumps(D.list);const PB={};for(const x of J){const k=rk(x.c.hill)+"|"+x.n;if(!PB[k]||x.d>PB[k].d)PB[k]=x}
+      (R.hills.length?(()=>{const ns=nicks.filter(Boolean),J=allJumps(D.list,true);const PB={};for(const x of J){const k=rk(x.c.hill)+"|"+x.n;if(!PB[k]||x.d>PB[k].d)PB[k]=x}
         return `<table><thead><tr><th>#</th><th class="l">Skocznia</th><th>Rekord</th>${ns.map(n=>`<th>${esc(n)}<br>rekord życiowy</th>`).join("")}<th class="hide-s">Nota</th></tr></thead><tbody>${R.hills.map((H,i)=>`<tr class="click" data-c="${esc(H.dist.c.id)}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(hillName(H.hill))}<small>skakane ${H.cnt}×</small></td><td class="num">${fd(H.dist.d)} m<small>${esc(H.dist.n)} · ${where2(H.dist.c)}</small></td>${ns.map(n=>{const x=PB[H.k+"|"+n];return `<td class="num${x&&near(x.d,H.dist.d)?" best":""}">${x?`${fd(x.d)} m<small>${where2(x.c)}</small>`:"–"}</td>`}).join("")}<td class="num hide-s">${H.note?`${f1(H.note.t)}<small>${esc(H.note.n)}</small>`:"–"}</td></tr>`).join("")}</tbody></table>`})():"")}
   else if(STAB==="warunki")h=wgHTML(list,nicks,S);
   else if(STAB==="kal")h=calHTML(nicks,S);
@@ -1697,9 +1708,9 @@ function renderTicker(nicks){const it=[];
   if(html!==tickTxt){tickTxt=html;const tk=$("tk");tk.innerHTML=html;tk.style.animationDuration=Math.max(20,Math.round(tk.textContent.length/7))+"s"}}
 // ---------- ostrzeżenie o rekordzie skoczni (liczone ze wszystkich sezonów)
 let recShown=new Set(JSON.parse(store.get("dsj4live:recshown")||"[]")),recT=null;
-function recordAlert(){const now=Date.now()/1000;const J=allJumps(D.list).filter(x=>x.j&&x.j.ts);
+function recordAlert(){const now=Date.now()/1000;const J=allJumps(D.list,true).filter(x=>x.j&&x.j.ts);
   for(const x of J){if(now-x.j.ts>180||recShown.has(x.j.uid))continue;
-    const prev=allJumps(D.list).filter(y=>rk(y.c.hill)===rk(x.c.hill)&&y!==x&&(y.j?y.j.ts:y.c.t0)<x.j.ts);
+    const prev=allJumps(D.list,true).filter(y=>rk(y.c.hill)===rk(x.c.hill)&&y!==x&&(y.j?y.j.ts:y.c.t0)<x.j.ts);
     recShown.add(x.j.uid);store.set("dsj4live:recshown",JSON.stringify([...recShown].slice(-200)));
     if(!prev.length)continue;const pb=prev.reduce((m,y)=>!m||y.d>m.d?y:m,null);
     if(x.d<=pb.d+0.001){   // nie rekord skoczni, ale może rekord życiowy gracza na tej skoczni
