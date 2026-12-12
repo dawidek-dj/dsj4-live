@@ -71,6 +71,7 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 .pc .ser{font-size:14px;margin-top:6px;display:grid;gap:2px}
 .pc .ser .bw{color:light-dark(#11683a,#5fd38a);font-weight:700}
 .pc .ser .gw{display:block;color:var(--mut);font-size:12px;font-weight:400}
+.adv{display:block;font-weight:700;font-size:13px;margin-top:2px}.adv.ok{color:#1b6e2a}.adv.no{color:#a1000b}
 .livebadge{display:inline-block;background:#ffe1e1;color:#a1000b;font-weight:700;border-radius:4px;padding:1px 6px;animation:p 1.6s infinite}
 .pc .st{display:inline-block;margin-top:8px;font-size:12px;font-weight:700;border-radius:4px;padding:2px 6px;background:var(--alt);color:var(--mut)}
 .pc .st.now{background:#dff5e7;color:#11683a}
@@ -196,7 +197,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-6";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-7";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -317,6 +318,20 @@ function uniqJumps(){const out=[];for(const j of jumps){j._dup=null;
   if(d){(d._dup||(d._dup=[])).push(j.uid);continue}out.push(j)}return out}
 const NEWHILL="Nowy konkurs";
 // która to część konkursu przy starcie z belki: kwalifikacje albo n. seria (pusto, gdy nie wiadomo)
+function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done||!ar||!C.v[n]?.runs.includes(ar))return "";return runPhase(C,n).replace(/[ ()]/g," ").trim()}
+function phaseOf(C,n){const P=C.p[n];if(!P)return "";const l=livePhase(C,n);if(l)return l;return P.max?P.max+". seria":P.qual?"kwalifikacje":""}
+// awans: do konkursu (top 50 kwalifikacji) i do 2. serii (top 30 po 1. serii)
+const ADV_Q=50,ADV_2=30;
+function advInfo(P){const out=[];if(!P)return out;
+  const q=P.qual;if(q){const pl=q.place??q.lplace,w=pl?` (${pl}. w kwalifikacjach${q.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
+    if(P.max>=1)out.push(["ok","AWANS DO KONKURSU"+w]);
+    else if(P.dnq)out.push(["no","BRAK AWANSU DO KONKURSU"+w]);
+    else if(pl)out.push(pl<=ADV_Q?["ok","AWANS DO KONKURSU"+w]:["no",`POZA ${ADV_Q}. MIEJSCEM`+w])}
+  const a=P.s[1];if(a){const pl=a.place??a.lplace,w=pl?` (${pl}. po 1. serii${a.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
+    if(P.max>=2)out.push(["ok","AWANS DO 2. SERII"+w]);
+    else if(pl&&pl>ADV_2)out.push(["no",(P.done?"BEZ AWANSU DO 2. SERII":`POZA ${ADV_2}. MIEJSCEM`)+w]);
+    else if(pl&&!P.done)out.push(["ok","AWANS DO 2. SERII"+w])}
+  return out}
 function runPhase(C,n){const P=C.p[n],v=C.v[n];if(!P||!v)return "";if(P.max)return ` (${P.max+1}. seria)`;
   if(P.qual)return " (1. seria)";return v.qOn===true?" (kwalifikacje)":v.qOn===false?" (1. seria)":""}
 function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
@@ -532,7 +547,7 @@ function render(){
   const order=nicks.slice().sort((a,b)=>P_[b]-P_[a]||F_[b]-F_[a]||H_[b]-H_[a]);
   $("stcap").textContent=`KLASYFIKACJA · ${scopeName(SC.S).toUpperCase()} · 1 PKT ZA WYGRANY KONKURS (REMIS ½) · FIS: PUNKTY MIĘDZY NAMI`;
   const where=n=>{const v=(D.visits[n]||[]).at(-1);if(!v)return null;const c=D.list.find(x=>x.id===v.id);if(!c)return null;const P=c.p[n];
-    return {n:c.n,lab:where2(c),st:P?(P.done?"koniec":P.max?P.max+". seria":P.qual?"kwal.":"start"):""}};
+    return {n:c.n,lab:where2(c),st:P?(P.done?"koniec":(phaseOf(c,n).replace("kwalifikacje","kwal.")||"start")):""}};
   const plural=k=>k===1?"konkurs":(k%10>=2&&k%10<=4&&(k%100<10||k%100>=20))?"konkursy":"konkursów";
   let prog="";
   if(ME&&where(ME)){const mw=where(ME);prog=nicks.filter(n=>n!==ME&&where(n)).map(n=>{const d=where(n).n-mw.n;
@@ -551,10 +566,11 @@ function render(){
   $("compno").textContent=`${multiS()||N?`Sezon ${C.season} · `:""}Konkurs ${C.sn}${N?" z "+N:""}`;
   $("hill").textContent=C.prov?"Nowy konkurs":hillName(C.hill);
   $("kind").textContent=nicks.map(n=>{const P=C.p[n];if(!P)return `${n}: jeszcze nie skakał`;if(P.dnq)return `${n}: bez awansu z kwalifikacji`;
-    if(P.done)return `${n}: zakończył`;return `${n}: ${P.max?P.max+". seria":P.qual?"kwalifikacje":"skacze"}`}).join(" · ");
+    if(P.done)return `${n}: zakończył`;return `${n}: ${phaseOf(C,n)||"skacze"}`}).join(" · ");
   $("duelcap").hidden=false;
   const mS=Math.max(0,...nicks.map(n=>C.p[n]?.max||0));
-  const phase=C.prov?"start z belki":mS?`${mS}. seria`:nicks.some(n=>C.p[n]?.qual)?"kwalifikacje":"";
+  const lp=nicks.map(n=>livePhase(C,n)).find(Boolean);
+  const phase=lp||(C.prov?"start z belki":mS?`${mS}. seria`:nicks.some(n=>C.p[n]?.qual)?"kwalifikacje":"");
   const capHill=C.prov?"skocznia pojawi się po pierwszym skoku":hillName(C.hill);
   $("duelcap").textContent=[`TEN KONKURS · ${where2(C)}`,capHill,phase,C.decided?(C.winner==="="?"REMIS, PO ½ PKT":"ROZSTRZYGNIĘTY"):""].filter(Boolean).join(" · ").toUpperCase();
   beatBox(C,nicks);
@@ -569,7 +585,7 @@ function render(){
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)rows.push(`<span${serBest(C,s)===n?' class="bw"':""}>${s}. seria: ${fd(a.d)} m · ${f1(pts(P,s))} pkt${serBest(C,s)===n?" · lepszy":""}${gw(a)}</span>`)}
     const ar=activeRun(n);if(ar&&!P.done&&C.v[n]?.runs.includes(ar))rows.push(`<span class="livebadge">Na belce / w locie${runPhase(C,n)}: belka ${ar.gate??"?"}${ar.wind_ms!=null?` · wiatr ${ar.wind_ms} m/s${ar.wind_dir==="tail"?" w plecy":ar.wind_dir==="head"?" pod narty":""}`:""}</span>`);
     return `<div class="pc${win?" win":""}"><div class="nm">${esc(n)}${meTag(n)}</div><div class="tot num">${P.max?f1(P.total):(P.qual?f1(P.qual.total):"–")}</div>
-      <div class="sub">${P.max?`nota po ${P.max}. serii`:P.qual?"kwalifikacje":C.prov?"pierwszy skok w tym konkursie":""}${plc?" · "+plc:""}</div><div class="ser">${rows.join("")}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>${hillRecLine(C)}`;
+      <div class="sub">${P.max?`nota po ${P.max}. serii`:P.qual?"kwalifikacje":C.prov?"pierwszy skok w tym konkursie":""}${plc?" · "+plc:""}</div><div class="ser">${rows.join("")}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
