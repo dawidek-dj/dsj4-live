@@ -213,7 +213,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-10";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-11";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -341,8 +341,11 @@ function nowState(n){const t=Date.now()/1000;const ev=[];
   const st=states.filter(x=>x.nick===n).at(-1);if(st)ev.push({ts:st.ts,s:st.st});
   const r=runs.filter(x=>x.nick===n).at(-1);if(r)ev.push({ts:r.ts,s:"lot"});
   const j=jumps.filter(x=>x.nick===n).at(-1);if(j)ev.push({ts:j.ts,s:"skok"});
-  const e=ev.sort((a,b)=>b.ts-a.ts)[0];if(!e||t-e.ts>600)return null;
-  const L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
+  const hm=states.filter(x=>x.nick===n&&x.hill).at(-1);
+  const e=ev.sort((a,b)=>b.ts-a.ts)[0];
+  if(!e||t-e.ts>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&t-h.ts<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
+  let L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
+  if(e.s==="menu"&&hm&&hm.ts>=e.ts-60)L=`w menu · następny konkurs: ${hillName(cleanHill(hm.hill))}`;
   if(e.s==="lot"&&t-e.ts>90)return null;return L?{s:e.s,txt:L,ts:e.ts}:null}
 function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done)return "";
   const onBar=nowState(n)?.s==="belka"&&(D.visits[n]||[]).at(-1)===C.v[n];
@@ -567,7 +570,7 @@ function shortGW(j,hill){const p=[];const c=coachOf(j);
   return p.join(" · ")}
 // gdzie jest teraz gracz, który nie skakał jeszcze w wybranym konkursie
 function whereIs(n){
-  const vs=D.visits[n]||[];const v=vs.at(-1);if(!v)return `<div class="sub">jeszcze nie skakał</div>`;
+  const vs=D.visits[n]||[];const v=vs.at(-1);if(!v){const s=nowState(n);return `<div class="sub">jeszcze nie skakał${s?" · "+esc(s.txt):""}</div>`}
   const c=D.list.find(x=>x.id===v.id);const P=c&&c.p[n];
   let st=P?(P.done?"zakończył":P.max?`${P.max}. seria`:P.qual?"kwalifikacje":"skacze"):"";
   const ar=activeRun(n);const lj=jumps.filter(j=>j.nick===n).at(-1);
@@ -586,7 +589,8 @@ function currentId(){
 }
 function render(){
   ident();D=build();renderChat();
-  const nicks=[...new Set([...results,...jumps].map(x=>x.nick))].sort((a,b)=>a===ME?-1:b===ME?1:a.localeCompare(b));
+  // gracze: także ci, którzy dopiero włączyli program (hello), są w menu albo ruszyli z belki bez skoku
+  const nicks=[...new Set([...results,...jumps,...runs,...states,...ctrl.filter(c=>c.t==="hello"&&c.ts>=resetAt)].map(x=>x.nick).filter(Boolean))].sort((a,b)=>a===ME?-1:b===ME?1:a.localeCompare(b));
   const N=wcN();
   whoSelect(nicks);seasonBar();
   const SC=scopeList(),ST=standingsOf(SC.list,nicks);const P_=ST.P,F_=ST.F,H_=ST.H;
@@ -604,6 +608,9 @@ function render(){
   adminPanel(nicks);
   if(!D.list.length){$("compno").textContent="Konkurs";$("hill").textContent="Czekam na pierwszy wynik";$("kind").textContent="Po wylądowaniu wynik pojawi się sam";
     ["beat","duel","table","ticker","comps","tabs","editor","stats","stabs","seasons"].forEach(id=>$(id).innerHTML="");$("tabcap").textContent="";$("legend").textContent="";$("duelcap").hidden=true;
+    // przed pierwszym startem: kto ma włączony program i co robi (menu, następna skocznia)
+    const pres=nicks.map(n=>{const s=nowState(n);return s?`<div class="pc fis"><div class="ft"><div class="rk num">–</div><div class="who"><div class="nm">${esc(n)}${meTag(n)}</div><small>JESZCZE BEZ SKOKU</small></div></div><div class="fl${s.s==="belka"?" on":""}">${esc(s.txt.toUpperCase())}</div></div>`:""}).join("");
+    if(pres){$("duelcap").hidden=false;$("duelcap").textContent="GRACZE";$("duel").innerHTML=`<div class="duel">${pres}</div>`}
     $("prev").disabled=$("next").disabled=true;$("backnow").hidden=true;status();return}
   const curId=currentId();
   if(follow||!D.list.some(c=>c.id===sel))sel=curId;
@@ -662,12 +669,13 @@ function render(){
   $("comps").innerHTML=`<table><thead><tr><th>Nr</th><th class="l">Skocznia</th><th class="l">Wynik</th></tr></thead><tbody>${
     D.list.slice().reverse().map((c,i,a)=>{const grp=multiS()&&(i===0||a[i-1].season!==c.season)?`<tr class="grp"><td colspan="3">SEZON ${c.season}</td></tr>`:"";const r=nicks.filter(n=>c.p[n]).map(n=>`${esc(n)} ${c.p[n].dnq?"DNQ":f1(c.p[n].total)}`).join(" – ");
       const w=c.winner&&c.winner!=="="?`<span class="w">${esc(c.winner)} +1</span>`:c.winner==="="?`<span class="w">remis, po ½</span>`:"";
-      return grp+`<tr class="click${c.id===sel?" sel":""}" data-c="${esc(c.id)}"><td class="rk num">${c.sn}.</td><td class="l nm">${esc(c.hill)}</td><td class="l"><small>${r||"–"}</small>${w}</td></tr>`}).join("")}</tbody></table>`;
+      return grp+`<tr class="click${c.id===sel?" sel":""}" data-c="${esc(c.id)}"><td class="rk num">${c.sn}.</td><td class="l nm">${esc(c.prov&&c.hill===NEWHILL?"nowy konkurs":hillName(c.hill))}</td><td class="l"><small>${r||"–"}</small>${w}</td></tr>`}).join("")}</tbody></table>`;
   renderStats(nicks);
   status();
 }
 // dane skoczni (z ekranu "Następne zawody"): HS, K, wartość metra, przeliczniki wiatru
-function hillName(h){if(h&&/[a-ząćęłńóśźż]{3,}/i.test(h.replace(/HS\s?\d+/i,"")))return h;const k=hk(h);let n=null;for(const c of ctrl)if(c.t==="hill"&&hk(c.hill)===k)n=c.hill;return n||h||"Skocznia"}
+function hillName(h){if(h&&/[a-ząćęłńóśźż]{3,}/i.test(h.replace(/HS\s?\d+/i,"")))return h;const k=hk(h);let n=null;
+  for(const c of [...ctrl.filter(c=>c.t==="hill"),...states.filter(c=>c.hill)])if(hk(c.hill)===k&&/[a-ząćęłńóśźż]{3,}/i.test(c.hill.replace(/HS\s?\d+/i,"")))n=cleanHill(c.hill);return n||h||"Skocznia"}
 function hillData(hill){const k=hk(hill);let h=null;for(const c of ctrl)if(c.t==="hill"&&hk(c.hill)===k)h=c;return h}
 // skoczek, który właśnie ruszył z belki (start nowszy niż jego ostatni skok)
 function activeRun(n){const r=runs.filter(x=>x.nick===n).at(-1);if(!r)return null;
