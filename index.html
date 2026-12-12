@@ -86,7 +86,6 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 <div class="cap" id="stcap">KLASYFIKACJA ŁĄCZNA · 1 PKT ZA WYGRANY KONKURS, REMIS 0,5</div>
 <div id="seasons"></div>
 <div id="standings"></div>
-<div id="admin"></div>
 <div class="cap" id="duelcap" hidden>TEN KONKURS</div>
 <div id="beat"></div>
 <div id="duel"></div>
@@ -156,6 +155,7 @@ tr.grp td{background:var(--alt);font-size:12px;font-weight:700;color:var(--mut);
   <form id="chatform" class="rowb"><input id="chatin" maxlength="300" autocomplete="off" placeholder="Napisz wiadomość…" style="flex:1;width:auto"><button class="plain go" type="submit">Wyślij</button></form></div>
 <div class="cap">WSZYSTKIE KONKURSY</div>
 <div id="comps"></div>
+<div id="admin"></div>
 <div class="cap">SESJA: ZAPIS I KOPIE</div>
 <div id="session"></div>
 <input type="file" id="loadfile" accept=".json,application/json" hidden>
@@ -616,7 +616,7 @@ function renderEditor(C){
 }
 function viewBadge(nicks){
   const v=$("view"),A=adminName();let cls,txt;
-  if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest pod klasyfikacją</span>`}
+  if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest na dole strony</span>`}
   else if(ME){cls="ply";txt=`WIDOK GRACZA · ${esc(ME)} <span>${A?`admin to ${esc(A)}`:"admin jeszcze nieznany"}</span>`}
   else if(PKEY){cls="none";txt=`ROZPOZNAJĘ KLUCZ… <span>gracz pojawi się, gdy jego program będzie włączony (START.bat)</span>`}
   else{cls="none";txt=`PODGLĄD <span>żeby grać, otwórz tablicę z linku, który pokazuje program po uruchomieniu START.bat</span>`}
