@@ -216,7 +216,7 @@ const seen=new Set();let openedAt=0;
 
 // ---------- zapis lokalny (wspólny dla kart przeglądarki)
 const KEY=()=>"dsj4live:data:"+ROOM;
-function load(){try{const d=JSON.parse(store.get(KEY())||"{}");results=d.results||[];jumps=d.jumps||[];ctrl=d.ctrl||[];runs=d.runs||[];imgs=d.imgs||{};ADM=d.adm||ADM}catch(e){results=[];jumps=[];ctrl=[];runs=[];imgs={}}
+function load(){try{const d=JSON.parse(store.get(KEY())||"{}");results=d.results||[];jumps=d.jumps||[];ctrl=d.ctrl||[];runs=d.runs||[];imgs=d.imgs||{};ADM=d.adm||ADM;for(const x of [...results,...jumps,...ctrl])if(x.hill)x.hill=cleanHill(x.hill)}catch(e){results=[];jumps=[];ctrl=[];runs=[];imgs={}}
   applyReset()}
 function dataObj(){return {results,jumps,ctrl,runs:runs.slice(-400),imgs,adm:ADM}}
 function save(){
@@ -246,6 +246,7 @@ addEventListener("storage",e=>{if(e.key===KEY()){load();render()}});
 function add(d,fromServer){
   if(!d||d.v!==1||!d.uid)return false;
   if(fromServer)seen.add(d.uid);
+  if(d.hill)d.hill=cleanHill(d.hill);
   if(d.t==="arch"){let any=false;for(const x of d.items||[])any=add(x,fromServer)||any;return any}
   if(d.adm)ADM=d.adm;
   const keep=["reset","restore","perm","hill","chat"].includes(d.t);
@@ -281,6 +282,32 @@ async function pub(obj){
 // ---------- skocznie, konkursy, admin
 function fold(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/ł/g,"l").toLowerCase()}
 function hk(h){const f=fold(h);const hs=(f.match(/(?:hs|k)\s?(\d{2,3})/)||[])[1];return hs?"hs"+hs:((f.match(/[a-z]{3,}/)||[""])[0])}
+// nazwa skoczni z OCR / pliku eksportu: bez śmieci ("BischofshofenĂ", "Bischofshofen –"), literówki OCR poprawiane
+// do znanej nazwy ("Błschofshofen" -> "Bischofshofen"); HS zapisany zawsze jako "HS142"
+const HILLS=["Bischofshofen","Innsbruck","Garmisch-Partenkirchen","Oberstdorf","Planica","Vikersund","Kulm","Bad Mitterndorf","Tauplitz",
+  "Harrachov","Zakopane","Wisła","Szczyrk","Lahti","Kuopio","Kuusamo","Ruka","Trondheim","Oslo","Holmenkollen","Lillehammer","Engelberg",
+  "Sapporo","Hakuba","Nagano","Willingen","Titisee-Neustadt","Klingenthal","Oberhof","Brotterode","Hinterzarten","Nizhny Tagil","Chaikovsky",
+  "Predazzo","Val di Fiemme","Pragelato","Courchevel","Hinzenbach","Almaty","Lake Placid","Whistler","Iron Mountain","Pyeongchang","Sochi",
+  "Falun","Rasnov","Einsiedeln","Kranj","Ljubno","Liberec","Frenstat","Villach","Seefeld","Ramsau","Park City","Vancouver","Lauscha"];
+const lettersOnly=x=>fold(x).replace(/[^a-z]/g,"");
+function lev(a,b){const m=a.length,n=b.length;let pr=Array.from({length:n+1},(_,i)=>i);
+  for(let i=1;i<=m;i++){const cu=[i];for(let j=1;j<=n;j++)cu[j]=Math.min(pr[j]+1,cu[j-1]+1,pr[j-1]+(a[i-1]===b[j-1]?0:1));pr=cu}return pr[n]}
+const hillCache=new Map();
+function cleanHill(h){h=String(h||"");if(hillCache.has(h))return hillCache.get(h);
+  const ms=[...h.matchAll(/(HS|K)\s?(\d{2,3})/gi)],m=ms.at(-1);
+  let name=(m?h.slice(0,m.index):h).normalize("NFC");
+  name=name.replace(/[^\p{L}\p{N}\s.'\-]/gu," ").replace(/[^A-Za-z0-9]+$/,"").replace(/^[^\p{L}]+/u,"").replace(/\s+/g," ").trim();
+  const f=lettersOnly(name);
+  if(f.length>=5){let best=null,bd=99;for(const k of HILLS){const d=lev(f,lettersOnly(k));if(d<bd){bd=d;best=k}}
+    if(best&&bd<=Math.max(1,Math.floor(f.length/6)))name=best}
+  else{const k=HILLS.find(k=>lettersOnly(k)===f);if(k)name=k}
+  const out=(name+(m?` ${m[1].toUpperCase()}${m[2]}`:"")).trim()||h;hillCache.set(h,out);return out}
+// ten sam skok wysłany dwa razy (te same odległości i nota w ciągu kilku minut): zostaje pierwszy odczyt
+const sameDists=(a,b)=>{const x=a.dists?.length?a.dists:[a.dist],y=b.dists?.length?b.dists:[b.dist];return x.length===y.length&&x.every((d,i)=>near(d,y[i]))};
+function uniqJumps(){const out=[];for(const j of jumps){j._dup=null;
+  const d=out.find(x=>x.nick===j.nick&&Math.abs(j.ts-x.ts)<=300&&sameDists(x,j)&&(x.total==null||j.total==null||Math.abs(x.total-j.total)<0.06));
+  if(d){(d._dup||(d._dup=[])).push(j.uid);continue}out.push(j)}return out}
+const NEWHILL="Nowy konkurs";
 function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
 const isFinal=r=>r&&(r.final===true||/koncow|final/.test(fold(r.file)));
 const near=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.06;
@@ -288,21 +315,51 @@ function adminName(){if(qs.get("admin"))return qs.get("admin");return INJ_ADM||A
 const isAdmin=()=>!!ME&&ME===adminName();
 
 function build(){
-  const ev=[...results.map(r=>({e:r,r:true})),...jumps.map(j=>({e:j,r:false}))].sort((a,b)=>a.e.ts-b.e.ts);
+  const UJ=uniqJumps();
+  const ev=[...results.map(r=>({e:r,r:true})),...UJ.map(j=>({e:j,r:false})),...runs.map(x=>({e:x,r:false,run:true}))].sort((a,b)=>a.e.ts-b.e.ts);
   const per={};for(const x of ev)(per[x.e.nick]||(per[x.e.nick]=[])).push(x);
-  const comps={},visits={};
+  const comps={},visits={};const now=Date.now()/1000;
+  const fin=v=>v.res.some(x=>x.kind==="comp"&&isFinal(x));
+  // ile serii konkursu (nie kwalifikacji) gracz już skoczył w tej wizycie
+  const serDone=v=>{let m=0;for(const x of v.res)if(x.kind==="comp")m=Math.max(m,x.series||0);
+    let ones=0;for(const j of v.jmp){const n=j.dists?.length||1;if(n>=2)m=Math.max(m,n);else ones++}
+    if(ones>=2)m=Math.max(m,1);return m};   // 2 pojedyncze skoki = kwalifikacje + 1. seria
   for(const [nick,list] of Object.entries(per)){
     let cur=null,lk="",lh="";const occ={};const vs=[];
-    for(const {e,r} of list){
+    const open=(k,h,ts,prov)=>{let id;if(prov)id="nowy|"+nick+"|"+ts;else{occ[k]=(occ[k]||0)+1;id=k+"#"+occ[k]}
+      cur={nick,key:k,id,hill:h,res:[],jmp:[],runs:[],t0:ts,t1:ts,idx:vs.length,prov};vs.push(cur)};
+    for(const {e,r,run} of list){
+      if(run){
+        // start z belki po skończonym konkursie albo w serii, która już była = gracz jest w nowym konkursie
+        const hm=ctrl.filter(c=>c.t==="hill"&&c.nick===nick&&cur&&c.ts>cur.t1&&c.ts<=e.ts).at(-1);
+        const hk2=hm?hk(hm.hill):"";
+        const fresh=!cur||(!cur.prov&&((hk2&&hk2!==cur.key)||fin(cur)||(e.series&&e.series<=serDone(cur))));
+        // numer konkursu (HS#n) nadaje dopiero pierwszy skok albo wynik, żeby start nie przesuwał numeracji
+        if(fresh)open("",hm?hm.hill:NEWHILL,e.ts,true);
+        cur.runs.push(e);cur.t1=e.ts;continue}
       let k=hk(e.hill),h=e.hill;if(!k){k=lk;h=lh}if(!k)continue;
-      const done=cur&&cur.res.some(x=>x.kind==="comp"&&isFinal(x));
-      const restart=cur&&k===cur.key&&done&&(!r||!isFinal(e));
-      if(!cur||k!==cur.key||restart){occ[k]=(occ[k]||0)+1;cur={nick,key:k,id:k+"#"+occ[k],hill:h,res:[],jmp:[],t0:e.ts,t1:e.ts,idx:vs.length};vs.push(cur)}
-      if(r){cur.res.push(e);cur.hill=e.hill}else{cur.jmp.push(e);if(!cur.res.length&&e.hill)cur.hill=e.hill}
-      cur.t1=e.ts;lk=k;lh=h;
+      let tgt=null;
+      if(cur&&cur.prov){
+        const pv=vs[vs.length-2];
+        // spóźniony wynik albo dalszy skok poprzedniego konkursu
+        if(pv&&k===pv.key&&!fin(pv)&&(r||(e.dists?.length||1)>serDone(pv)))tgt=pv;
+        else{occ[k]=(occ[k]||0)+1;cur.key=k;cur.id=k+"#"+occ[k];cur.hill=h;cur.prov=false}
+      }
+      if(!tgt){
+        const done=cur&&fin(cur);
+        const restart=cur&&k===cur.key&&done&&(!r||!isFinal(e));
+        if(!cur||k!==cur.key||restart)open(k,h,e.ts,false);
+        tgt=cur;
+      }
+      if(r){tgt.res.push(e);tgt.hill=e.hill}else{tgt.jmp.push(e);if(!tgt.res.length&&e.hill)tgt.hill=e.hill}
+      tgt.t1=Math.max(tgt.t1,e.ts);lk=k;lh=h;
     }
+    // start bez skoku sprzed ponad 20 minut: to nie był nowy konkurs (np. wyjście z gry), pomijamy
+    while(vs.length&&vs.at(-1).prov&&now-vs.at(-1).t1>1200)vs.pop();
+    for(let i=vs.length-1;i>=0;i--)if(vs[i].prov&&i<vs.length-1)vs.splice(i,1);
+    vs.forEach((v,i)=>v.idx=i);
     visits[nick]=vs;
-    vs.forEach((v,i)=>{v.later=i<vs.length-1;const c=comps[v.id]||(comps[v.id]={id:v.id,hill:v.hill,p:{},idx:[],t0:v.t0,v:{}});
+    vs.forEach((v,i)=>{v.later=i<vs.length-1;const c=comps[v.id]||(comps[v.id]={id:v.id,hill:v.hill,p:{},idx:[],t0:v.t0,v:{},prov:v.prov});
       c.v[nick]=v;c.idx.push(v.idx);c.t0=Math.min(c.t0,v.t0);if(v.res.length)c.hill=v.hill});
   }
   const A=adminName();const gone=new Set(ctrl.filter(c=>c.t==="del"&&(!A||c.by===A)).map(c=>c.comp));
@@ -406,7 +463,7 @@ function gateText(j,hill){if(!j)return "";const p=[];const c=coachOf(j);
   const h=hs95(j,hill);if(h)p.push(h);return p.join(" · ")}
 const meTag=n=>n&&n===ME?`<span class="me">TY</span>`:"";
 const plcTxt=a=>a.place?`${a.place}. w stawce${a.field?" "+a.field:""}`:(a.lplace?`${a.lplace}. po lądowaniu*`:"");
-function img(j){const im=j&&imgs[j.uid];if(!im)return "";if(im.exp&&im.exp*1000<Date.now())return "";
+function img(j){const im=j&&(imgs[j.uid]||(j._dup||[]).map(u=>imgs[u]).find(Boolean));if(!im)return "";if(im.exp&&im.exp*1000<Date.now())return "";
   return `<a class="thumb" href="${esc(im.url)}" target="_blank" rel="noopener" title="Zrzut ekranu po skoku"><img src="${esc(im.url)}" alt="Zrzut ekranu po skoku" loading="lazy"></a>`}
 
 // krótki opis belki i wiatru dla karty gracza
@@ -460,13 +517,15 @@ function render(){
   const C=D.list.find(c=>c.id===sel),ci=D.list.indexOf(C);
   $("prev").disabled=ci<=0;$("next").disabled=ci>=D.list.length-1;$("backnow").hidden=sel===curId;
   $("compno").textContent=`${multiS()||N?`Sezon ${C.season} · `:""}Konkurs ${C.sn}${N?" z "+N:""}`;
-  $("hill").textContent=hillName(C.hill);
+  $("hill").textContent=C.prov?"Nowy konkurs":hillName(C.hill);
   $("kind").textContent=nicks.map(n=>{const P=C.p[n];if(!P)return `${n}: jeszcze nie skakał`;if(P.dnq)return `${n}: bez awansu z kwalifikacji`;
     if(P.done)return `${n}: zakończył`;return `${n}: ${P.max?P.max+". seria":P.qual?"kwalifikacje":"skacze"}`}).join(" · ");
   $("duelcap").hidden=false;
-  $("duelcap").textContent=C.decided?(C.winner==="="?"TEN KONKURS · REMIS, PO ½ PKT":"TEN KONKURS · ROZSTRZYGNIĘTY"):"TEN KONKURS";
-  beatBox(C,nicks);
   const mS=Math.max(0,...nicks.map(n=>C.p[n]?.max||0));
+  const phase=C.prov?"start z belki":mS?`${mS}. seria`:nicks.some(n=>C.p[n]?.qual)?"kwalifikacje":"";
+  const capHill=C.prov?"skocznia pojawi się po pierwszym skoku":hillName(C.hill);
+  $("duelcap").textContent=[`TEN KONKURS · ${where2(C)}`,capHill,phase,C.decided?(C.winner==="="?"REMIS, PO ½ PKT":"ROZSTRZYGNIĘTY"):""].filter(Boolean).join(" · ").toUpperCase();
+  beatBox(C,nicks);
   $("duel").innerHTML=`<div class="duel">${nicks.map(n=>{const P=C.p[n];
     if(!P)return `<div class="pc"><div class="nm">${esc(n)}${meTag(n)}</div>${whereIs(n)}</div>`;
     const win=C.winner===n,half=C.winner==="="&&C.pts[n];
@@ -476,9 +535,9 @@ function render(){
     const gw=a=>{const t=a&&a.j?shortGW(a.j,C.hill):"";return t?`<small class="gw">${esc(t)}</small>`:""};
     const rows=[];if(P.qual)rows.push(`<span${serBest(C,0)===n?' class="bw"':""}>Kwal.: ${fd(P.qual.d)} m · ${f1(P.qual.total)} pkt${gw(P.qual)}</span>`);
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)rows.push(`<span${serBest(C,s)===n?' class="bw"':""}>${s}. seria: ${fd(a.d)} m · ${f1(pts(P,s))} pkt${serBest(C,s)===n?" · lepszy":""}${gw(a)}</span>`)}
-    const ar=activeRun(n);if(ar&&!P.done)rows.push(`<span class="livebadge">Na belce / w locie: belka ${ar.gate??"?"}${ar.wind_ms!=null?` · wiatr ${ar.wind_ms} m/s${ar.wind_dir==="tail"?" w plecy":ar.wind_dir==="head"?" pod narty":""}`:""}</span>`);
+    const ar=activeRun(n);if(ar&&!P.done&&C.v[n]?.runs.includes(ar))rows.push(`<span class="livebadge">Na belce / w locie: belka ${ar.gate??"?"}${ar.wind_ms!=null?` · wiatr ${ar.wind_ms} m/s${ar.wind_dir==="tail"?" w plecy":ar.wind_dir==="head"?" pod narty":""}`:""}</span>`);
     return `<div class="pc${win?" win":""}"><div class="nm">${esc(n)}${meTag(n)}</div><div class="tot num">${P.max?f1(P.total):(P.qual?f1(P.qual.total):"–")}</div>
-      <div class="sub">${P.max?`nota po ${P.max}. serii`:P.qual?"kwalifikacje":""}${plc?" · "+plc:""}</div><div class="ser">${rows.join("")}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>${hillRecLine(C)}`;
+      <div class="sub">${P.max?`nota po ${P.max}. serii`:P.qual?"kwalifikacje":C.prov?"pierwszy skok w tym konkursie":""}${plc?" · "+plc:""}</div><div class="ser">${rows.join("")}</div><span class="st${!P.done?" now":""}">${label}</span></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
@@ -486,7 +545,7 @@ function render(){
   renderTable(C,nicks,tab);
   renderEditor(C);
   // ostatnie skoki (ze wszystkich konkursów, z opisem)
-  const lj=jumps.slice().sort((a,b)=>b.ts-a.ts).slice(0,5);
+  const lj=uniqJumps().sort((a,b)=>b.ts-a.ts).slice(0,5);
   $("ticker").innerHTML=lj.length?`<div class="cap">OSTATNIE SKOKI (ODCZYT Z EKRANU)</div><table><tbody>${
     lj.map(j=>`<tr class="click" data-c="${esc(j._cid||"")}"><td class="rk num">${j.place?j.place+".":"–"}</td><td class="l nm">${esc(j.nick)}${meTag(j.nick)}<small>Konkurs ${j._c||"?"} · ${esc(j._hill||j.hill||"")} · ${esc(j._ph||"seria ?")}</small><small>${esc(gateText(j,j._hill)||"–")}</small></td><td class="num">${fd(j.dist)} m<small>nota ${f1(j.total)}</small></td><td>${img(j)}</td></tr>`).join("")}</tbody></table>`:"";
   $("comps").innerHTML=`<table><thead><tr><th>Nr</th><th class="l">Skocznia</th><th class="l">Wynik</th></tr></thead><tbody>${
