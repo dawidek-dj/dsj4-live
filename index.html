@@ -86,7 +86,6 @@ main{max-width:820px;margin:0 auto;padding:12px max(2.5vw,8px) 40px}
 <div class="cap" id="stcap">KLASYFIKACJA ŁĄCZNA · 1 PKT ZA WYGRANY KONKURS, REMIS 0,5</div>
 <div id="seasons"></div>
 <div id="standings"></div>
-<div id="admin"></div>
 <div class="cap" id="duelcap" hidden>TEN KONKURS</div>
 <div id="beat"></div>
 <div id="duel"></div>
@@ -156,6 +155,7 @@ tr.grp td{background:var(--alt);font-size:12px;font-weight:700;color:var(--mut);
   <form id="chatform" class="rowb"><input id="chatin" maxlength="300" autocomplete="off" placeholder="Napisz wiadomość…" style="flex:1;width:auto"><button class="plain go" type="submit">Wyślij</button></form></div>
 <div class="cap">WSZYSTKIE KONKURSY</div>
 <div id="comps"></div>
+<div id="admin"></div>
 <div class="cap">SESJA: ZAPIS I KOPIE</div>
 <div id="session"></div>
 <input type="file" id="loadfile" accept=".json,application/json" hidden>
@@ -185,7 +185,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 </form>
 <footer id="foot" hidden>
   <span>Pokój: <code id="roomcode"></code></span>
-  <label>Ja to: <select id="who"></select></label>
+  <span id="melbl"></span>
   <span id="conn"></span>
   <span id="adminlbl"></span>
   <button class="plain" type="button" id="change">Zmień pokój</button>
@@ -194,7 +194,7 @@ footer select{font-size:15px;min-height:40px;border-radius:8px;border:1px solid 
 
 <script>
 {
-const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"";
+const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -208,7 +208,12 @@ const TOKEN=(qs.get("token")||/*TOKEN*/""||"").trim();
 const AUTH=TOKEN?"auth="+btoa("Bearer "+TOKEN).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""):"";
 const PUBURL=SERVER+"/"+(AUTH?"?"+AUTH:"");
 let ROOM=(qs.get("pokoj")||INJ_ROOM||store.get("dsj4live:room")||"").trim();
-let ME=qs.get("ja")||INJ_ME||store.get("dsj4live:me")||"";
+let ME=INJ_ME||"";
+// tożsamość z tajnego klucza (?k=...): program gracza wysyła "hello" ze skrótem swojego klucza (kh),
+// a program admina dodaje ah:true. Tylko właściciel klucza admina widzi panel admina.
+const PKEY=(qs.get("k")||INJ_KEY||store.get("dsj4live:key")||"").trim();
+if(qs.get("k"))store.set("dsj4live:key",PKEY);
+let MYH="",KEYME=false;
 let results=[],jumps=[],ctrl=[],runs=[],imgs={},resetAt=0,ADM="",es=null,connected=false;
 const JUDGES=54;   // zakładana suma not sędziów (3 x 18) do liczenia odległości
 let sel=null,follow=true,tab=null,userTab=false,editing=null;
@@ -238,7 +243,7 @@ function applyReset(){
   if(lastR!==null&&R>lastR)snapshot(true);   // kopia tuż przed wyczyszczeniem
   lastR=R;resetAt=R;
   results=results.filter(r=>r.ts>=resetAt);jumps=jumps.filter(j=>j.ts>=resetAt);runs=runs.filter(r=>r.ts>=resetAt);
-  ctrl=ctrl.filter(c=>["reset","restore","perm","hill","chat"].includes(c.t)||c.ts>=resetAt);
+  ctrl=ctrl.filter(c=>["reset","restore","perm","hill","chat","hello"].includes(c.t)||c.ts>=resetAt);
 }
 addEventListener("storage",e=>{if(e.key===KEY()){load();render()}});
 
@@ -248,7 +253,7 @@ function add(d,fromServer){
   if(fromServer)seen.add(d.uid);
   if(d.t==="arch"){let any=false;for(const x of d.items||[])any=add(x,fromServer)||any;return any}
   if(d.adm)ADM=d.adm;
-  const keep=["reset","restore","perm","hill","chat"].includes(d.t);
+  const keep=["reset","restore","perm","hill","chat","hello"].includes(d.t);
   if(!keep&&d.ts<resetAt)return false;
   const L=d.t==="jump"?jumps:d.t==="run"?runs:(d.t?ctrl:results);
   if(L.some(x=>x.uid===d.uid))return false;
@@ -284,8 +289,15 @@ function hk(h){const f=fold(h);const hs=(f.match(/(?:hs|k)\s?(\d{2,3})/)||[])[1]
 function hsOf(h){const m=String(h||"").match(/HS\s?(\d{2,3})/i);return m?+m[1]:null}
 const isFinal=r=>r&&(r.final===true||/koncow|final/.test(fold(r.file)));
 const near=(a,b)=>a!=null&&b!=null&&Math.abs(a-b)<0.06;
-function adminName(){if(qs.get("admin"))return qs.get("admin");return INJ_ADM||ADM||""}
-const isAdmin=()=>!!ME&&ME===adminName();
+function adminName(){return INJ_ADM||ADM||""}
+async function sha16(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,16)}
+function ident(){if(!MYH)return;
+  const h=ctrl.filter(c=>c.t==="hello"&&c.kh===MYH).at(-1);
+  if(h){ME=h.nick;KEYME=true;store.set("dsj4live:id",JSON.stringify({h:MYH,nick:h.nick}));return}
+  try{const c=JSON.parse(store.get("dsj4live:id")||"{}");if(c.h===MYH&&c.nick){ME=c.nick;KEYME=true}}catch(e){}}
+function adminHash(){const A=adminName();const h=ctrl.filter(c=>c.t==="hello"&&c.ah&&c.nick===A).at(-1);
+  const k="dsj4live:ah:"+ROOM;if(h){store.set(k,h.kh);return h.kh}return store.get(k)||""}
+const isAdmin=()=>KEYME&&!!ME&&ME===adminName()&&MYH===adminHash();
 
 function build(){
   const ev=[...results.map(r=>({e:r,r:true})),...jumps.map(j=>({e:j,r:false}))].sort((a,b)=>a.e.ts-b.e.ts);
@@ -435,7 +447,7 @@ function currentId(){
   let best=null,bt=-1;for(const vs of Object.values(D.visits)){const v=vs.at(-1);if(v&&v.t1>bt){bt=v.t1;best=v.id}}return best;
 }
 function render(){
-  D=build();renderChat();
+  ident();D=build();renderChat();
   const nicks=[...new Set([...results,...jumps].map(x=>x.nick))].sort((a,b)=>a===ME?-1:b===ME?1:a.localeCompare(b));
   const N=wcN();
   whoSelect(nicks);seasonBar();
@@ -603,14 +615,12 @@ function renderEditor(C){
   box.innerHTML=html;
 }
 function viewBadge(nicks){
-  const v=$("view"),A=adminName();
-  const opts=[""].concat(nicks);if(ME&&!opts.includes(ME))opts.push(ME);if(A&&!opts.includes(A))opts.push(A);
-  const sel=`<label><span>Jestem:</span> <select id="who2">${opts.map(n=>`<option value="${esc(n)}"${n===ME?" selected":""}>${n?esc(n):"(wybierz)"}</option>`).join("")}</select></label>`;
-  let cls,txt;
-  if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest pod klasyfikacją</span>`}
-  else if(ME){cls="ply";txt=`WIDOK GRACZA · ${esc(ME)} <span>${A?`admin to ${esc(A)}`:"admin jeszcze nieznany (pojawi się po pierwszym wyniku)"}</span>`}
-  else{cls="none";txt=`PODGLĄD · nie wybrano gracza <span>wybierz siebie, żeby widzieć swoje opcje</span>`}
-  const html=`<div>${txt}</div>${sel}`;
+  const v=$("view"),A=adminName();let cls,txt;
+  if(isAdmin()){cls="adm";txt=`WIDOK ADMINA · ${esc(ME)} <span>panel admina z przyciskiem czyszczenia jest na dole strony</span>`}
+  else if(ME){cls="ply";txt=`WIDOK GRACZA · ${esc(ME)} <span>${A?`admin to ${esc(A)}`:"admin jeszcze nieznany"}</span>`}
+  else if(PKEY){cls="none";txt=`ROZPOZNAJĘ KLUCZ… <span>gracz pojawi się, gdy jego program będzie włączony (START.bat)</span>`}
+  else{cls="none";txt=`PODGLĄD <span>żeby grać, otwórz tablicę z linku, który pokazuje program po uruchomieniu START.bat</span>`}
+  const html=`<div>${txt}</div>`;
   v.className="view "+cls;if(v.innerHTML!==html)v.innerHTML=html;
 }
 function adminPanel(nicks){
@@ -636,11 +646,7 @@ function seasonBtn(){const last=D.list.at(-1);if(!last)return "";const on=season
   return `<div class="rowb">${on?`<span class="legend" style="margin:0">Następny konkurs zacznie sezon ${last.season+1}.</span><button type="button" class="plain" id="seasonoff" data-after="${esc(last.id)}">Cofnij</button>`
     :`<button type="button" class="plain" id="seasonon" data-after="${esc(last.id)}">Zacznij nowy sezon od następnego konkursu</button>`}</div>${N?`<span class="legend" style="margin:0">Nowy sezon zaczyna się też sam po ${N} konkursach (ustawienie konkursy_ps). Wyniki poprzednich sezonów zostają.</span>`:""}`}
 function permReset(n){const A=adminName();const p=ctrl.filter(c=>c.t==="perm"&&c.nick===n&&c.by===A).at(-1);return !!(p&&p.reset)}
-function whoSelect(nicks){
-  const s=$("who");const opts=[""].concat(nicks);if(ME&&!opts.includes(ME))opts.push(ME);
-  const html=opts.map(n=>`<option value="${esc(n)}"${n===ME?" selected":""}>${n?esc(n):"(wybierz)"}</option>`).join("");
-  if(s.innerHTML!==html)s.innerHTML=html;
-}
+function whoSelect(nicks){$("melbl").textContent=ME?`Ja: ${ME}`:""}
 function status(){
   const live=$("live");live.className="live"+(connected?" on":"");
   const t=Math.max(0,...[...results,...jumps].map(x=>x.ts));const s=t?Math.max(0,Math.round(Date.now()/1000-t)):null;
@@ -670,7 +676,7 @@ async function archive(){
     for(const x of missing){if(JSON.stringify(pack.concat([x])).length>3500)await flush();pack.push(x)}
     await flush();
   }
-  const glob=ctrl.filter(c=>["reset","restore","perm","del","hill","season"].includes(c.t)&&!seen.has(c.uid));
+  const glob=ctrl.filter(c=>["reset","restore","perm","del","hill","season","hello"].includes(c.t)&&!seen.has(c.uid));
   if(glob.length)await sendBundles(glob);
 }
 
@@ -985,15 +991,14 @@ $("loadfile").addEventListener("change",async e=>{const f=e.target.files[0];if(!
   try{const d=JSON.parse(await f.text());await importData(d,"plik "+f.name)}catch(er){$("sessmsg").textContent="To nie jest plik sesji DSJ4 Live."}
   e.target.value=""});
 $("chatform").addEventListener("submit",e=>{e.preventDefault();const t=$("chatin").value.trim();if(!t)return;
-  if(!ME){$("chatin").value="";$("chatin").placeholder="Najpierw wybierz na dole „Ja to”";return}
+  if(!ME){$("chatin").value="";$("chatin").placeholder="Czat działa z Twojego linku z programu";return}
   pub({t:"chat",nick:ME,text:t.slice(0,300)});$("chatin").value=""});
-$("who").addEventListener("change",e=>{ME=e.target.value;store.set("dsj4live:me",ME);follow=true;render()});
-$("view").addEventListener("change",e=>{if(e.target.id!=="who2")return;ME=e.target.value;store.set("dsj4live:me",ME);follow=true;render()});
 $("setup").addEventListener("submit",e=>{e.preventDefault();const v=$("room").value.trim();if(!v)return;ROOM=v;start()});
+if(PKEY)(async()=>{try{MYH=await sha16(PKEY);render()}catch(e){}})();
 $("change").addEventListener("click",()=>{if(es)es.close();$("foot").hidden=true;$("setup").hidden=false;$("room").value=ROOM;$("room").focus()});
 
 function start(){
-  store.set("dsj4live:room",ROOM);if(ME)store.set("dsj4live:me",ME);
+  store.set("dsj4live:room",ROOM);
   $("roomcode").textContent=ROOM;$("setup").hidden=true;$("foot").hidden=false;
   load();render();connect();
 }
