@@ -1041,6 +1041,11 @@ function status(){
   $("conn").textContent=connected?"Połączono z serwerem":"Brak połączenia, ponawiam…";$("conn").className=connected?"":"bad";
 }
 setInterval(status,5000);
+// stany zależne od czasu ("w locie" gaśnie po 90 s, "na belce"/"po skoku" po 10 min): bez nowych wiadomości
+// tablica sama przerysowuje się, gdy któryś z nich wygaśnie, żeby nie wisiało stare "W LOCIE"
+let liveKey="";
+setInterval(()=>{try{const ns=[...new Set([...runs,...states,...jumps].map(x=>x.nick).filter(Boolean))];
+  const k=ns.map(n=>n+":"+(activeRun(n)?"r":"")+(nowState(n)?.s||"")).join("|");if(k!==liveKey){const first=!liveKey;liveKey=k;if(!first)render()}}catch(e){}},5000);
 
 // ---------- archiwum: serwer trzyma wiadomości 12 h, więc tablica admina odświeża stare konkursy
 async function archive(){
@@ -1707,18 +1712,25 @@ function recordAlert(){const now=Date.now()/1000;const J=allJumps(D.list).filter
 $("recov").addEventListener("click",()=>{$("recov").hidden=true});
 // ---------- powtórka skoku: klatki lotu ułożone w siatce pod zrzutem ekranu wyniku
 let RP=null;
-function openReplay(url,spec,who){const [n,cols,fw,fh,top]=String(spec).split(".").map(Number);if(!n||!cols||!fw||!fh)return window.open(url,"_blank");
+function openReplay(url,spec,who){const [n,cols,fw,fh,top,iv]=String(spec).split(".").map(Number);if(!n||!cols||!fw||!fh)return window.open(url,"_blank");
   closeReplay();const im=new Image();const cv=$("rcv"),g=cv.getContext("2d");$("replay").hidden=false;$("rtxt").textContent=`Powtórka · ${who||""} · wczytuję…`;
-  RP={im,i:0,n,cols,fw,fh,top,t:null,res:false};
-  im.onload=()=>{if(!RP||RP.im!==im)return;$("rtxt").textContent=`Powtórka · ${who||""}`;
-    const step=()=>{if(!RP)return;let delay=200;
-      if(RP.res&&top){cv.width=im.naturalWidth;cv.height=top;g.drawImage(im,0,0,im.naturalWidth,top,0,0,im.naturalWidth,top);RP.t=setTimeout(step,500);return}
-      if(RP.i>=n){if(top){cv.width=im.naturalWidth;cv.height=top;g.drawImage(im,0,0,im.naturalWidth,top,0,0,im.naturalWidth,top);delay=2500}RP.i=0}
-      else{const x=(RP.i%cols)*fw,y=(top||0)+Math.floor(RP.i/cols)*fh;cv.width=fw;cv.height=fh;g.drawImage(im,x,y,fw,fh,0,0,fw,fh);RP.i++;if(RP.i===n)delay=700}
-      RP.t=setTimeout(step,delay)};step()};
+  // starsze powtórki: 4 klatki/s (pokazywane co 200 ms); nowe podają odstęp klatek (np. 83 ms = 12 kl./s) i grają w tym tempie
+  const ms=iv>=30?iv:200;
+  RP={im,i:0,n,cols,fw,fh,top,t:null,res:false,raf:0};
+  const size=(w,h)=>{if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}};
+  const showRes=()=>{size(im.naturalWidth,top);g.drawImage(im,0,0,im.naturalWidth,top,0,0,im.naturalWidth,top)};
+  im.onload=()=>{if(!RP||RP.im!==im)return;$("rtxt").textContent=`Powtórka · ${who||""}${iv>=30?` · ${Math.round(1000/iv)} kl./s`:""}`;
+    let t0=performance.now(),pause=0,last=-1;
+    const frame=now=>{if(!RP||RP.im!==im)return;RP.raf=requestAnimationFrame(frame);
+      if(RP.res&&top){if(last!==-2){showRes();last=-2}t0=now;return}
+      if(pause){if(now<pause)return;pause=0;t0=now;last=-1}
+      const i=Math.floor((now-t0)/ms);
+      if(i>=n){if(top){showRes();pause=now+2500}else{pause=now+700}last=-1;return}
+      if(i===last)return;last=i;const x=(i%cols)*fw,y=(top||0)+Math.floor(i/cols)*fh;size(fw,fh);g.drawImage(im,x,y,fw,fh,0,0,fw,fh)};
+    RP.raf=requestAnimationFrame(frame)};
   im.onerror=()=>{$("rtxt").textContent="Powtórka wygasła na serwerze (trzyma ją 3 h)."};
   im.src=url}
-function closeReplay(){if(RP){clearTimeout(RP.t);RP=null}$("replay").hidden=true}
+function closeReplay(){if(RP){clearTimeout(RP.t);cancelAnimationFrame(RP.raf);RP=null}$("replay").hidden=true}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-rep]");if(!b)return;e.preventDefault();
   openReplay(b.dataset.url||b.getAttribute("href"),b.dataset.rep,b.dataset.who)});
 $("rclose").addEventListener("click",closeReplay);
