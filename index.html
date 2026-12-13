@@ -315,7 +315,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="13.12.2026-28";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="13.12.2026-29";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -367,7 +367,7 @@ function computeReset(){let R=0;const A=adminName();
   for(const c of ctrl.slice().sort((a,b)=>a.ts-b.ts)){if(c.t==="reset"&&canReset(c.by))R=c.ts;if(c.t==="restore"&&(!A||c.by===A))R=c.reset_to||0}
   return R}
 // wiadomości sterujące, które przetrwają czyszczenie
-const KEEP=["reset","restore","perm","hill","chat","hello","cut","uncut","opt","prof"];
+const KEEP=["reset","restore","perm","hill","chat","hello","cut","uncut","opt","prof","grec"];
 // czyszczenie samego sezonu: "cut" usuwa wszystko z okresu od początku sezonu (from) do chwili czyszczenia (ts);
 // wcześniejsze sezony zostają. "uncut" cofa czyszczenie.
 let CUTS=[];
@@ -1238,7 +1238,13 @@ function newPB(C,n){const P=C.p[n];if(!P)return null;const bef=personal(C,false)
 function hillRecLine(C){const R=records(D.list.filter(c=>c.n<=C.n));const H=R.hills.find(h=>h.k===rk(C.hill));if(!H||!H.dist)return "";
   const here=H.dist.c.id===C.id,before=D.list.some(c=>c.n<C.n&&rk(c.hill)===rk(C.hill));
   const pb=personal(C,true);const pbt=Object.entries(pb).sort((a,b)=>b[1].d-a[1].d).map(([n,x])=>`${esc(n)} <b>${fd(x.d)} m</b> <small>(${where2(x.c)})</small>`).join(" · ");
-  return `<p class="legend rec">${here&&before?'<span class="w">NOWY REKORD SKOCZNI</span> ':""}Nasz rekord skoczni: <b>${fd(H.dist.d)} m</b> – ${esc(H.dist.n)} (${where2(H.dist.c)}, ${phase(H.dist.s)})${H.note?` · najlepsza nota ${f1(H.note.t)} – ${esc(H.note.n)} (${where2(H.note.c)})`:""}${pbt?`<br>Rekordy życiowe na tej skoczni: ${pbt}`:""}</p>`}
+  return `<p class="legend rec">${here&&before?'<span class="w">NOWY NASZ REKORD SKOCZNI</span> ':""}Nasz rekord skoczni: <b>${fd(H.dist.d)} m</b> – ${esc(H.dist.n)} (${where2(H.dist.c)}, ${phase(H.dist.s)})${H.note?` · najlepsza nota ${f1(H.note.t)} – ${esc(H.note.n)} (${where2(H.note.c)})`:""}${pbt?`<br>Rekordy życiowe na tej skoczni: ${pbt}`:""}${gameRecLine(C.hill,H.dist.d)}</p>`}
+// rekordy z ekranu wyników gry (LR = rekord skoczni w grze danego gracza, WR = rekord świata w grze), najnowsze od każdego gracza
+function gameRecs(hill){const k=hk(hill),by={};for(const x of ctrl)if(x.t==="grec"&&x.lr&&hk(x.hill)===k)by[x.nick]=x;return Object.values(by)}
+function gameRecLine(hill,ours){const L=gameRecs(hill);if(!L.length)return "";
+  const wr=L.map(x=>x.wr).filter(Boolean).sort((a,b)=>b.d-a.d)[0];
+  const lr=L.map(x=>`${esc(x.nick)}: LR <b>${fd(x.lr.d)} m</b> – ${esc(x.lr.n)}${ours!=null&&near(x.lr.d,ours)?" (to nasz rekord)":""}`).join(" · ");
+  return `<br>W grze: ${lr}${wr?` · WR <b>${fd(wr.d)} m</b> – ${esc(wr.n)}${ours!=null&&wr.d>ours+0.004?` <small>(o ${fd(wr.d-ours)} m dalej niż nasz rekord)</small>`:""}`:""}`}
 // ---------- bilans bezpośredni
 function h2h(list,a,b){const r={w:0,l:0,d:0,cat:{},sw:0,sl:0,big:null,close:null,bestA:0,bestB:0,n:0};let sa=0,sb=0;
   for(const c of list){if(!c.decided||!c.p[a]||!c.p[b])continue;r.n++;
@@ -1447,7 +1453,7 @@ function shareJump(cid,n){const C=D.list.find(c=>c.id===cid);if(!C||!C.p[n])retu
   const info=[];if(j){if(j.gate!=null)info.push(`belka ${j.gate}${coachOf(j)?` (trener −${coachOf(j)})`:""}`);if(j.wind_pts!=null)info.push(`wiatr ${sg(j.wind_pts)}`);if(j.gate_pts)info.push(`za belkę ${sg(j.gate_pts)}`)}
   g.font=F("600 40px");g.fillStyle="#d6e3f0";g.fillText(info.join(" · "),60,800);
   const pb=newPB(C,n),R=records(D.list.filter(c=>c.n<=C.n)).hills.find(h=>h.k===rk(C.hill));
-  g.fillStyle="#7ed321";g.font=F("800 46px");if(R&&R.dist&&R.dist.c.id===C.id&&R.dist.n===n&&near(R.dist.d,last.d))g.fillText("NOWY REKORD SKOCZNI",60,890);else if(pb&&near(pb.d,last.d))g.fillText("NOWY REKORD ŻYCIOWY",60,890);
+  g.fillStyle="#7ed321";g.font=F("800 46px");if(R&&R.dist&&R.dist.c.id===C.id&&R.dist.n===n&&near(R.dist.d,last.d))g.fillText("NOWY NASZ REKORD SKOCZNI",60,890);else if(pb&&near(pb.d,last.d))g.fillText("NOWY REKORD ŻYCIOWY",60,890);
   const riv=Object.keys(C.p).filter(x=>x!==n&&C.p[x].total!=null);if(riv.length&&tot!=null){g.fillStyle="#b9cde3";g.font=F("600 38px");g.fillText(riv.map(x=>`${x}: ${f1(C.p[x].total)}`).join(" · "),60,960)}
   g.fillStyle="#5b7aa8";g.font=F("600 28px");g.fillText(new Date((j?.ts||Date.now()/1000)*1000).toLocaleString("pl-PL",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}),60,1040);
   cv.toBlob(async b=>{if(!b)return;const name=`DSJ4-skok-${n}-${fd(last.d)}m.png`;const f=new File([b],name,{type:"image/png"});
@@ -1756,7 +1762,7 @@ function renderTicker(nicks){const it=[];
     const C=D.list.find(c=>c.id===currentId());
     if(C){const ps=nicks.filter(n=>C.p[n]?.total!=null).sort((a,b)=>(C.p[b].max-C.p[a].max)||(C.p[b].total-C.p[a].total));
       if(ps.length)it.push(`<i>TERAZ ${esc(where2(C))} ${esc(hillName(C.hill).toUpperCase())}:</i> ${ps.map(n=>`${esc(n)} ${f1(C.p[n].total)}`).join(" – ")}`);
-      const R=records(D.list).hills.find(h=>h.k===rk(C.hill));if(R&&R.dist)it.push(`<i>REKORD SKOCZNI:</i> ${fd(R.dist.d)} m – ${esc(R.dist.n)} (${where2(R.dist.c)})`)}}
+      const R=records(D.list).hills.find(h=>h.k===rk(C.hill));if(R&&R.dist)it.push(`<i>NASZ REKORD SKOCZNI:</i> ${fd(R.dist.d)} m – ${esc(R.dist.n)} (${where2(R.dist.c)})`)}}
   for(const j of uniqJumps().sort((a,b)=>b.ts-a.ts).slice(0,4))it.push(`<i>${esc(j.nick)}:</i> ${fd(j.dist)} m, nota ${f1(j.total)}${j._hill?` · ${esc(hillName(j._hill))}`:""}`);
   const all=allJumps(D.list);for(const n of nicks){const v=luckSum(all.filter(x=>x.n===n));if(v!=null)it.push(`<i>WIATR ${esc(n.toUpperCase())}:</i> ${sg(v)} pkt (${luckWord(v)})`)}
   const lc=ctrl.filter(c=>c.t==="chat").at(-1);if(lc&&Date.now()/1000-lc.ts<1800)it.push(`<i>CZAT ${esc(lc.nick)}:</i> ${esc(lc.text)}`);
@@ -1774,7 +1780,7 @@ function recordAlert(){const now=Date.now()/1000;const J=allJumps(D.list,true).f
       const st=pbStats(x.n,D.list);const box=$("recov");
       box.innerHTML=`<div class="rb"><small style="color:#e0a800">NOWY REKORD ŻYCIOWY</small><b style="color:#7ed321">${fd(x.d)} m</b><span>${flagOf(x.n)} ${esc(x.n)} · ${esc(hillName(x.c.hill))}</span><span style="font-size:16px;color:#b9cde3">poprzedni: ${fd(ob.d)} m (${where2(ob.c)})${st.cur>1?` · ${st.cur}. konkurs z rzędu z rekordem życiowym`:""}</span></div>`;
       box.hidden=false;clearTimeout(recT);recT=setTimeout(()=>{box.hidden=true},6000);break}
-    const box=$("recov");box.innerHTML=`<div class="rb"><small>NOWY REKORD SKOCZNI</small><b>${fd(x.d)} m</b><span>${flagOf(x.n)} ${esc(x.n)} · ${esc(hillName(x.c.hill))}</span><span style="font-size:16px;color:#b9cde3">poprzedni: ${fd(pb.d)} m – ${esc(pb.n)} (${where2(pb.c)})</span></div>`;
+    const box=$("recov");box.innerHTML=`<div class="rb"><small>NOWY NASZ REKORD SKOCZNI</small><b>${fd(x.d)} m</b><span>${flagOf(x.n)} ${esc(x.n)} · ${esc(hillName(x.c.hill))}</span><span style="font-size:16px;color:#b9cde3">poprzedni: ${fd(pb.d)} m – ${esc(pb.n)} (${where2(pb.c)})</span></div>`;
     box.hidden=false;clearTimeout(recT);recT=setTimeout(()=>{box.hidden=true},7000);break}}
 $("recov").addEventListener("click",()=>{$("recov").hidden=true});
 // ---------- powtórka skoku: klatki lotu ułożone w siatce pod zrzutem ekranu wyniku
