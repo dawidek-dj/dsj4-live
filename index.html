@@ -164,7 +164,7 @@ body.tv .duel:has(.fis){grid-template-columns:repeat(auto-fit,minmax(440px,1fr))
 <button type="button" class="tvx" id="tvexit" hidden>Wyjdź z trybu TV</button>
 <div id="rotate" class="rot" aria-live="polite"><span class="ri">⟳</span><b>Obróć telefon poziomo</b><small>Tryb TV jest zrobiony na ekran poziomy</small></div>
 <div class="rov" id="replay" hidden><div class="rbox"><canvas id="rcv" width="960" height="540"></canvas>
-  <div class="rbar"><span id="rtxt">Powtórka skoku</span><button type="button" class="plain" id="rres">Wynik</button><button type="button" class="plain go" id="rclose">Zamknij</button></div></div></div>
+  <div class="rbar"><span id="rtxt">Powtórka skoku</span><button type="button" class="plain" id="rres">Wynik</button><button type="button" class="plain" id="rdl" title="Zapisz powtórkę jako film">Pobierz</button><button type="button" class="plain go" id="rclose">Zamknij</button></div></div></div>
 
 <style>
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:15px}
@@ -315,7 +315,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="13.12.2026-27";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="13.12.2026-28";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -342,7 +342,11 @@ let states=[];   // stan gracza z programu (menu / belka), tylko w pamięci
 let results=[],jumps=[],ctrl=[],runs=[],imgs={},resetAt=0,ADM="",es=null,connected=false;
 const JUDGES=54;   // zakładana suma not sędziów (3 x 18) do liczenia odległości
 let sel=null,follow=true,tab=null,userTab=false,editing=null;
-const seen=new Set();let openedAt=0;
+const seen=new Set();let openedAt=0,lastEv=0;
+// telefon: po uśpieniu ekranu albo zmianie sieci połączenie potrafi „wisieć” bez błędu i nowe skoki nie przychodzą.
+// Serwer co ~45 s wysyła sygnał życia; gdy przez 100 s nie przyszło nic, albo karta wraca na wierzch po >60 s, łączymy od nowa.
+setInterval(()=>{if(es&&lastEv&&Date.now()-lastEv>100000)connect()},15000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&es&&Date.now()-lastEv>60000)connect()});
 
 // ---------- zapis lokalny (wspólny dla kart przeglądarki)
 const KEY=()=>"dsj4live:data:"+ROOM;
@@ -409,7 +413,8 @@ function connect(){
   openedAt=Date.now();
   es.onopen=()=>{connected=true;status();setTimeout(archive,15000)};
   es.onerror=()=>{connected=false;status()};
-  es.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.event!=="message")return;
+  lastEv=Date.now();es.addEventListener("keepalive",()=>{lastEv=Date.now()});es.addEventListener("open",()=>{lastEv=Date.now()});
+  es.onmessage=e=>{lastEv=Date.now();try{const m=JSON.parse(e.data);if(m.event!=="message")return;
     if(m.attachment&&/^dsj4img\|/.test(m.title||"")){const p=m.title.split("|");imgs[p[1]]={url:m.attachment.url,exp:m.attachment.expires||0,rep:/^R[\d.]+$/.test(p[3]||"")?p[3].slice(1):null};later();return}
     const d=JSON.parse(m.message);if(d&&typeof d==="object"&&m.time)d.rt=m.time;if(add(d,true))later()}catch(err){}};
 }
@@ -483,7 +488,8 @@ function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.
   const mainAt=Math.max(0,...states.filter(x=>x.nick===n&&x.scr==="glowne").map(x=>x.ts));
   const after=Math.max(v?v.t1:0,resetAt||0,mainAt,...ctrl.filter(x=>x.t==="cut").map(x=>x.ts));const hm=states.filter(x=>x.nick===n&&x.hill&&x.ts>after).at(-1)||ctrl.filter(x=>x.t==="hill"&&x.nick===n&&x.ts>after).at(-1);
   const moved=hm&&(hk(cleanHill(hm.hill))!==hk(c?.hill)||P?.max>=2);   // ekran "Następne zawody" z inną skocznią = już po tym konkursie
-  if(P&&!P.done&&!c.prov&&P.max<2&&!moved){const nx=nextStep(c,n);return `w trakcie ${where2(c)} ${hillName(c.hill)}${nx?` · następnie: ${nx}`:""}`}
+  if(P&&!P.done&&!c.prov&&P.max<2&&!moved){const nx=nextStep(c,n);const ph=P.max===1?"1. seria konkursowa":P.qual?"kwalifikacje":"konkurs";
+    return `${ph} · ${hillName(c.hill)} (${where2(c)})${nx?` · następnie: ${nx}`:""}`}
   const N=wcN();let se=c?c.season:1,sn=c?c.sn+1:1;if(c&&(seasonBreaks().has(c.id)||(N&&c.sn>=N))){se++;sn=1}
   const tag=`${se>1||multiS()?`S${se} `:""}K${sn}`;
   let hill=hm?hillName(cleanHill(hm.hill)):"",src="";
@@ -491,9 +497,11 @@ function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.
   const q=ctrl.filter(x=>x.t==="hello"&&x.nick===n&&typeof x.q==="boolean").at(-1)?.q;
   return `przed konkursem ${tag}${hill?` · ${hill}${src}`:" · skocznia pojawi się na ekranie „Następne zawody”"}${q===true?" · najpierw kwalifikacje":q===false?" · od 1. serii":""}`}
 // belka i wiatr dla paska na żywo: "BELKA 16 (TRENER −1, Z 17) · WIATR 2.4 M/S W PLECY"
-function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:(x.gate_change<0?-x.gate_change:0);
-  const st=c?(x.gate_start!=null&&x.gate<x.gate_start?x.gate_start:x.gate+c):null;
-  return `BELKA ${x.gate??"?"}${c?` (TRENER −${c}${st!=null?`, Z ${st}`:""})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":" (KIERUNEK PO LĄDOWANIU)"}`:""}`}
+// trener = zmiana względem belki startowej TEGO skoku; inna belka startowa niż u poprzedniego skoczka = jury
+function juryOf(x){return x&&x.gate_jury!=null&&x.gate_start!=null&&x.gate_jury!==x.gate_start?x.gate_jury:null}
+function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:0;
+  const jf=juryOf(x);const tags=[];if(jf!=null)tags.push(`JURY: Z ${jf}`);if(c)tags.push(`TRENER −${c}, Z ${x.gate_start}`);
+  return `BELKA ${x.gate??"?"}${tags.length?` (${tags.join(" · ")})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":" (KIERUNEK PO LĄDOWANIU)"}`:""}`}
 function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done)return "";
   const onBar=nowState(n)?.s==="belka"&&(D.visits[n]||[]).at(-1)===C.v[n];
   if(!(ar&&C.v[n]?.runs.includes(ar))&&!onBar)return "";return runPhase(C,n).replace(/[()]/g,"").trim()}
@@ -502,18 +510,21 @@ function phaseOf(C,n){const P=C.p[n];if(!P)return "";const l=livePhase(C,n);if(l
 const ADV_Q=50,ADV_2=30;
 // nota 0.0 (dyskwalifikacja albo skok bez noty): miejsce "po lądowaniu" nic nie znaczy, awansu nie zakładamy
 const zeroNote=a=>!!a&&a.place==null&&a.total!=null&&a.total<=0.05;
+// miejsce "po lądowaniu" (z gwiazdką) to miejsce wśród tych, co już skoczyli: później może być tylko gorsze.
+// Dlatego bez końcowych wyników (eksport statystyk) awans jest pewny tylko na "nie", a na "tak" jest wstępny.
 function advInfo(P){const out=[];if(!P)return out;
-  const q=P.qual;if(q){const pl=q.place??q.lplace,w=pl?` (${pl}. w kwalifikacjach${q.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
-    const w2=pl?` (${pl}. w kwalifikacjach)`:"";
-    if(P.max>=1)out.push(["ok","AWANS DO KONKURSU"+w2]);
-    else if(P.dnq)out.push(["no","BRAK AWANSU DO KONKURSU"+w2]);
+  const q=P.qual;if(q){const pl=q.place??q.lplace;
+    if(P.max>=1)out.push(["ok","AWANS DO KONKURSU"+(q.place!=null?` (${q.place}. w kwalifikacjach)`:"")]);
+    else if(P.dnq)out.push(["no","BRAK AWANSU DO KONKURSU"+(q.place!=null?` (${q.place}. w kwalifikacjach)`:"")]);
     else if(zeroNote(q))out.push(["no","NOTA 0.0: RACZEJ BEZ AWANSU (końcowe miejsce po eksporcie statystyk)"]);
-    else if(pl)out.push(pl<=ADV_Q?["ok","AWANS DO KONKURSU"+w]:["no",`POZA ${ADV_Q}. MIEJSCEM`+w])}
-  const a=P.s[1];if(a){const pl=a.place??a.lplace,w=pl?` (${pl}. po 1. serii${a.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
-    if(P.max>=2)out.push(["ok","AWANS DO 2. SERII"+(pl?` (${pl}. po 1. serii)`:"")]);
+    else if(q.place!=null)out.push(q.place<=ADV_Q?["ok",`AWANS DO KONKURSU (${q.place}. w kwalifikacjach)`]:["no",`BRAK AWANSU (${q.place}. w kwalifikacjach)`]);
+    else if(pl)out.push(pl>ADV_Q?["no",`BRAK AWANSU (już ${pl}. po lądowaniu, a awans ma ${ADV_Q} najlepszych)`]:["nx",`WSTĘPNIE ${pl}. W KWALIFIKACJACH (po lądowaniu), CZEKAM NA WYNIKI SERII`])}
+  const a=P.s[1];if(a){const pl=a.place??a.lplace;
+    if(P.max>=2)out.push(["ok","AWANS DO 2. SERII"+(a.place!=null?` (${a.place}. po 1. serii)`:"")]);
     else if(P.max===1&&!P.done&&zeroNote(a))out.push(["no","NOTA 0.0: RACZEJ BEZ AWANSU DO 2. SERII"]);
-    else if(pl&&pl>ADV_2)out.push(["no",(P.done?"BEZ AWANSU DO 2. SERII":`POZA ${ADV_2}. MIEJSCEM`)+w]);
-    else if(pl&&!P.done)out.push(["ok","AWANS DO 2. SERII"+w])}
+    else if(a.place!=null){if(a.place>ADV_2)out.push(["no",`BEZ AWANSU DO 2. SERII (${a.place}. po 1. serii)`]);else if(!P.done)out.push(["ok",`AWANS DO 2. SERII (${a.place}. po 1. serii)`])}
+    else if(pl&&pl>ADV_2)out.push(["no",`BEZ AWANSU DO 2. SERII (już ${pl}. po lądowaniu, awans ma ${ADV_2} najlepszych)`]);
+    else if(pl&&!P.done)out.push(["nx",`WSTĘPNIE ${pl}. PO 1. SERII (po lądowaniu), CZEKAM NA WYNIKI SERII`])}
   return out}
 // co dalej w tym konkursie (po skoku gracz wie, na co czeka)
 function nextStep(C,n){const P=C.p[n],v=C.v[n];if(!P)return "";
@@ -521,7 +532,7 @@ function nextStep(C,n){const P=C.p[n],v=C.v[n];if(!P)return "";
   if(P.done)return P.max>=2?"":"kolejny konkurs";
   if(P.max>=2)return "koniec konkursu, czekamy na wyniki";
   if(P.max===1&&zeroNote(P.s[1]))return "raczej koniec konkursu (nota 0.0 w 1. serii)";
-  if(P.max===1){const pl=P.s[1].place??P.s[1].lplace;return pl&&pl>ADV_2?"2. seria tylko z awansem (top "+ADV_2+"), czekamy na koniec 1. serii":"2. seria, gdy skończy się 1. seria"}
+  if(P.max===1){const pl=P.s[1].place??P.s[1].lplace;return pl&&pl>ADV_2?"raczej kolejny konkurs (awans do 2. serii ma top "+ADV_2+")":P.s[1].place!=null?"2. seria, gdy skończy się 1. seria":"wyniki 1. serii, potem ewentualnie 2. seria"}
   if(P.qual&&zeroNote(P.qual))return "raczej kolejny konkurs (nota 0.0 w kwalifikacjach)";
   if(P.qual){const pl=P.qual.place??P.qual.lplace;return pl&&pl>ADV_Q?"1. seria tylko z awansem (top "+ADV_Q+"), czekamy na koniec kwalifikacji":"1. seria, gdy skończą się kwalifikacje"}
   return v?.qOn===true?"skok w kwalifikacjach":v?.qOn===false?"1. seria":""}
@@ -697,7 +708,7 @@ function gateFix(j){const g=liveGate(j);if(g==null||j.gate==null||g===j.gate)ret
 // "belka docelowa 15 (na starcie 17, trener −2)" – jedna wspólna informacja
 function gateDesc(j,long){const c=coachOf(j);const lg=liveGate(j);const x=[];
   if(lg!=null&&lg!==j.gate)x.push(`na starcie ${lg}`);else if(c&&long)x.push(`z ${j.gate_start}`);
-  if(c)x.push(`trener −${c}`);
+  if(c)x.push(`trener −${c}`);const jf=juryOf(j);if(jf!=null)x.push(`jury: z ${jf}`);
   return `belka ${lg!=null&&lg!==j.gate||long?"docelowa ":""}${j.gate}${x.length?` (${x.join(", ")})`:""}`}
 function coachOf(j){return j&&j.gate_start!=null&&j.gate!=null&&j.gate<j.gate_start?j.gate_start-j.gate:0}
 function gateCell(j){if(!j||j.gate==null)return "–";const c=coachOf(j);
@@ -714,8 +725,11 @@ function gateText(j,hill){if(!j)return "";const p=[];const c=coachOf(j);
 const meTag=n=>n&&n===ME?`<span class="me">TY</span>`:"";
 const plcTxt=a=>a.place?`${a.place}. w stawce${a.field?" "+a.field:""}`:(a.lplace?`${a.lplace}. po lądowaniu*`:"");
 function imgOf(j){const im=j&&(imgs[j.uid]||(j._dup||[]).map(u=>imgs[u]).find(Boolean));if(!im||(im.exp&&im.exp*1000<Date.now()))return null;return im}
+// napis na powtórce: belka (zmiana jury / trenera) i wiatr ze startu
+function repLabel(j){const p=[];if(j.gate!=null)p.push(gateDesc(j,true).replace(/^belka (docelowa )?/,"Belka "))
+  const r=runOf(j);if(r&&r.wind_ms!=null)p.push(`wiatr ${r.wind_ms} m/s${r.wind_dir==="tail"?" w plecy":r.wind_dir==="head"?" pod narty":""}`);return p.join(" · ")}
 function img(j){const im=imgOf(j);if(!im)return "";
-  return `<a class="thumb${im.rep?" rp":""}" href="${esc(im.url)}" target="_blank" rel="noopener" ${im.rep?`data-rep="${esc(im.rep)}" data-who="${esc(j.nick)} · ${esc(fd(j.dist))} m" title="Powtórka skoku"`:'title="Zrzut ekranu po skoku"'}><img src="${esc(im.url)}" alt="${im.rep?"Powtórka skoku":"Zrzut ekranu po skoku"}" loading="lazy"></a>`}
+  return `<a class="thumb${im.rep?" rp":""}" href="${esc(im.url)}" target="_blank" rel="noopener" ${im.rep?`data-rep="${esc(im.rep)}" data-who="${esc(j.nick)} · ${esc(fd(j.dist))} m" data-gate="${esc(repLabel(j))}" title="Powtórka skoku"`:'title="Zrzut ekranu po skoku"'}><img src="${esc(im.url)}" alt="${im.rep?"Powtórka skoku":"Zrzut ekranu po skoku"}" loading="lazy"></a>`}
 
 // krótki opis belki i wiatru dla karty gracza
 function shortGW(j,hill){const p=[];const c=coachOf(j);
@@ -811,7 +825,7 @@ function render(){
       ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}${fallInfo(C,n)}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
-      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
+      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m" data-gate="${esc(repLabel(lj))}">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
@@ -1172,6 +1186,8 @@ function judOf(C,P,s,a){const H=hillCalc(C.hill);const sp=s?pts(P,s):a.total;con
   if(sp==null||dp==null)return null;return {v:sp-dp-(a.j?.wind_pts||0)-(a.j?.gate_pts||0),est:!!H.est}}
 function markFalls(D){for(const C of D.list)for(const P of Object.values(C.p))for(const [s,a] of [[0,P.qual],...Object.entries(P.s).map(([k,v])=>[+k,v])]){
   if(!a||a.d==null)continue;if(a.j?.fall){a.fall=true;continue}
+  // bez ramki "Wiatr" nie wiadomo, ile wiatr zabrał: niska nota nie znaczy wtedy upadku (gwiazdkę z gry program wysyła osobno)
+  if(a.j&&a.j.wind_pts==null&&!a.j.boxes){a.fall=false;a.j._fall=false;continue}
   const jd=judOf(C,P,s,a);a.fall=!!(jd&&jd.v<(jd.est?32:40));if(a.j)a.j._fall=a.fall}}
 const fallMark=a=>a&&a.fall?"*":"";
 // "gdyby ustał": ta sama odległość, wiatr i belka, a noty sędziów średnio 54 pkt (3 sędziów po 18)
@@ -1763,11 +1779,11 @@ function recordAlert(){const now=Date.now()/1000;const J=allJumps(D.list,true).f
 $("recov").addEventListener("click",()=>{$("recov").hidden=true});
 // ---------- powtórka skoku: klatki lotu ułożone w siatce pod zrzutem ekranu wyniku
 let RP=null;
-function openReplay(url,spec,who){const [n,cols,fw,fh,top,iv]=String(spec).split(".").map(Number);if(!n||!cols||!fw||!fh)return window.open(url,"_blank");
+function openReplay(url,spec,who,lab){const [n,cols,fw,fh,top,iv,slow0]=String(spec).split(".").map(Number);const slow=slow0>0?Math.min(slow0,n):0;if(!n||!cols||!fw||!fh)return window.open(url,"_blank");
   closeReplay();const im=new Image();const cv=$("rcv"),g=cv.getContext("2d");$("replay").hidden=false;$("rtxt").textContent=`Powtórka · ${who||""} · wczytuję…`;
   // starsze powtórki: 4 klatki/s (pokazywane co 200 ms); nowe podają odstęp klatek (np. 83 ms = 12 kl./s) i grają w tym tempie
   const ms=iv>=30?iv:200;
-  RP={im,i:0,n,cols,fw,fh,top,t:null,res:false,raf:0};
+  RP={im,i:0,n,cols,fw,fh,top,t:null,res:false,raf:0,ms,slow,lab,who};
   const size=(w,h)=>{if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}};
   const showRes=()=>{size(im.naturalWidth,top);g.drawImage(im,0,0,im.naturalWidth,top,0,0,im.naturalWidth,top)};
   im.onload=()=>{if(!RP||RP.im!==im)return;$("rtxt").textContent=`Powtórka · ${who||""}${iv>=30?` · ${Math.round(1000/iv)} kl./s`:""}`;
@@ -1775,16 +1791,43 @@ function openReplay(url,spec,who){const [n,cols,fw,fh,top,iv]=String(spec).split
     const frame=now=>{if(!RP||RP.im!==im)return;RP.raf=requestAnimationFrame(frame);
       if(RP.res&&top){if(last!==-2){showRes();last=-2}t0=now;return}
       if(pause){if(now<pause)return;pause=0;t0=now;last=-1}
-      const i=Math.floor((now-t0)/ms);
+      // nowe powtórki: pierwsze "slow" klatek (rozbieg) brane co druga, więc trwają podwójnie
+      const el=now-t0,i=slow&&el<slow*2*ms?Math.floor(el/(2*ms)):slow+Math.floor((el-slow*2*ms)/ms);
       if(i>=n){if(top){showRes();pause=now+2500}else{pause=now+700}last=-1;return}
-      if(i===last)return;last=i;const x=(i%cols)*fw,y=(top||0)+Math.floor(i/cols)*fh;size(fw,fh);g.drawImage(im,x,y,fw,fh,0,0,fw,fh)};
+      if(i===last)return;last=i;const x=(i%cols)*fw,y=(top||0)+Math.floor(i/cols)*fh;size(fw,fh);g.drawImage(im,x,y,fw,fh,0,0,fw,fh);
+        repLab(g,lab,fw,fh)};
     RP.raf=requestAnimationFrame(frame)};
-  im.onerror=()=>{$("rtxt").textContent="Powtórka wygasła na serwerze (trzyma ją 3 h)."};
-  im.src=url}
+  // crossOrigin: bez tego przeglądarka nie pozwala nagrać płótna do pliku; gdy serwer tego nie obsłuży, wczytujemy zwyczajnie (bez pobierania)
+  im.onerror=()=>{if(im.crossOrigin){im.removeAttribute("crossorigin");im.src=url;return}$("rtxt").textContent="Powtórka wygasła na serwerze (trzyma ją 3 h)."};
+  im.crossOrigin="anonymous";im.src=url}
+// napis belki i wiatru na dole klatki
+function repLab(g,lab,W,H){if(!lab)return;let fs=Math.round(H/13);const ft=()=>g.font=`600 ${fs}px Roboto Condensed,Arial,sans-serif`;ft();let w=g.measureText(lab).width;
+  if(w>W-fs){fs=Math.max(8,Math.floor(fs*(W-fs)/w));ft();w=g.measureText(lab).width}
+  g.fillStyle="rgba(10,25,70,.82)";g.fillRect(0,H-fs*1.7,w+fs,fs*1.7);g.fillStyle="#fff";g.textBaseline="middle";g.fillText(lab,fs/2,H-fs*.85)}
+// pobieranie: powtórka odtwarzana raz w ukrytym płótnie i nagrywana przez przeglądarkę do pliku wideo (z wynikiem na końcu)
+async function downloadReplay(){const R=RP;if(!R||!R.im.complete||!R.im.naturalWidth||R.rec)return;
+  const btn=$("rdl");const cv=document.createElement("canvas");const W=R.top?Math.round(R.top*16/9):R.fw*2,H=R.top||R.fh*2;cv.width=W;cv.height=H;const g=cv.getContext("2d");
+  g.imageSmoothingQuality="high";
+  const types=["video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9","video/webm"];const type=window.MediaRecorder&&types.find(t=>MediaRecorder.isTypeSupported(t));
+  if(!type||!cv.captureStream){alert("Ta przeglądarka nie umie zapisać filmu. Spróbuj w Chrome albo Edge.");return}
+  const st=cv.captureStream(30);const rec=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:6e6});const parts=[];rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+  R.rec=true;btn.disabled=true;
+  const frames=[];for(let i=0;i<R.n;i++)frames.push(i<R.slow?2*R.ms:R.ms);const total=frames.reduce((a,b)=>a+b,0)+(R.top?2500:0);
+  const draw=i=>{const x=(i%R.cols)*R.fw,y=(R.top||0)+Math.floor(i/R.cols)*R.fh;g.drawImage(R.im,x,y,R.fw,R.fh,0,0,W,H);repLab(g,R.lab,W,H)};
+  const done=new Promise(res=>rec.onstop=res);draw(0);rec.start(500);const t0=performance.now();
+  await new Promise(res=>{let i=-1;const step=()=>{const el=performance.now()-t0;btn.textContent=`Nagrywam… ${Math.max(0,Math.ceil((total-el)/1000))} s`;
+    let acc=0,k=0;while(k<R.n&&acc+frames[k]<=el){acc+=frames[k];k++}
+    if(k<R.n){if(k!==i){draw(k);i=k}}else if(R.top&&el<total){if(i!==-2){g.drawImage(R.im,0,0,R.im.naturalWidth,R.top,0,0,W,H);i=-2}}else return res();
+    setTimeout(step,15)};step()});
+  rec.stop();await done;R.rec=false;btn.disabled=false;btn.textContent="Pobierz";
+  const blob=new Blob(parts,{type:type.split(";")[0]});const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download=`powtorka-${(R.who||"skok").replace(/[^\p{L}\d.]+/gu,"-").replace(/^-|-$/g,"")}.${type.includes("mp4")?"mp4":"webm"}`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},5000)}
 function closeReplay(){if(RP){clearTimeout(RP.t);cancelAnimationFrame(RP.raf);RP=null}$("replay").hidden=true}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-rep]");if(!b)return;e.preventDefault();
-  openReplay(b.dataset.url||b.getAttribute("href"),b.dataset.rep,b.dataset.who)});
+  openReplay(b.dataset.url||b.getAttribute("href"),b.dataset.rep,b.dataset.who,b.dataset.gate)});
 $("rclose").addEventListener("click",closeReplay);
+$("rdl").addEventListener("click",()=>downloadReplay().catch(e=>{if(RP)RP.rec=false;$("rdl").disabled=false;$("rdl").textContent="Pobierz";alert("Nie udało się zapisać filmu: "+e.message)}));
 $("rres").addEventListener("click",()=>{if(RP){RP.res=!RP.res;$("rres").textContent=RP.res?"Powtórka":"Wynik"}});
 $("replay").addEventListener("click",e=>{if(e.target.id==="replay")closeReplay()});
 

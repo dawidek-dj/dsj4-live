@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-15"    # wersja programu: tablica pokazuje ja na dole strony
+$ProgVer = "13.12.2026-16"    # wersja programu: tablica pokazuje ja na dole strony
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -299,7 +299,7 @@ function Sig($f) { return "$($f.LastWriteTimeUtc.Ticks)|$($f.Length)" }
 # i ramki Belka/Wiatr. Cyfry czyta porownujac ich ksztalt z wzorcami czcionki gry (szybko i dokladnie).
 # Wbudowane w Windows rozpoznawanie tekstu sluzy tylko do nazwiska i nazwy skoczni.
 $Scr = @{ ok = $false; winocr = $false; gamePid = 0 }
-$Jmp = @{ state = "idle"; t0 = $null; lay = $null; base = $null; boxes = $null; boxTicks = 0; skip = $false; baseCount = $null; startGate = $null; startChange = $null }
+$Jmp = @{ state = "idle"; t0 = $null; lay = $null; base = $null; boxes = $null; boxTicks = 0; skip = $false; baseCount = $null; startGate = $null; startChange = $null; juryFrom = $null }
 
 function Init-ScreenReader {
     try {
@@ -538,7 +538,7 @@ function Send-Jump($cfg) {
         v = $Version; t = "jump"; nick = $cfg.nick; hill = $b.hill; dist = $dist; dists = [double[]]$b.dists
         total = $b.total; place = $b.place; gate = $b.gate; gate_change = $b.gateChange; gate_pts = $gatePts
         wind_pts = $windPts; boxes = [bool]$boxes; ts = $ts
-        gate_start = $Jmp.startGate; gate_start_change = $Jmp.startChange; wc = [int]$cfg.konkursy_ps; adm = $cfg.admin
+        gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_start_change = $Jmp.startChange; wc = [int]$cfg.konkursy_ps; adm = $cfg.admin
         hs = $b.hs; min = $b.min
     }
     if ($b.fall) { $msg.fall = $true }
@@ -549,7 +549,7 @@ function Send-Jump($cfg) {
     if ($cfg.zrzuty -and (Rep-On $cfg) -and [DsjReplay]::Count -ge 4) {
         try {
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            $rb = [DsjReplay]::Build($Jmp.shot, 60, 1900000)
+            $rb = [DsjReplay]::Build($Jmp.shot, 72, 1900000)
             $sw.Stop()
             if ($rb -and $rb.Length -lt 1900000) {
                 $img = $rb; $title += "|R" + [DsjReplay]::Spec
@@ -649,48 +649,70 @@ function Hill-Info($cfg) {
 # ------------------------------------------------------------ automatyczny eksport statystyk
 # Ekran wynikow ma na dole trzy przyciski w ramkach o kolorze (6,120,158). Gdy je widac, gra jest na wierzchu
 # i rozpoznawanie tekstu potwierdzi napis "Eksportuj", program klika ten przycisk (kursor wraca na miejsce).
-$Exp = @{ tick = 0; handled = $false; left = ""; clicks = 0 }
+$Exp = @{ tick = 0; handled = $false; left = ""; clicks = 0; said = @(); colors = ""; noOcr = $false }
 function Results-Screen($lay) {
     $pts = @(@(300, 1004), @(512, 1022), @(660, 1004), @(660, 1040), @(808, 1022), @(990, 1004), @(1152, 1022))
-    $ok = 0
+    $ok = 0; $cols = @()
     foreach ($pt in $pts) {
         $px = [int]($pt[0] * $lay.sx); $py = [int]($pt[1] * $lay.sy)
-        $c = [DsjWin]::Avg($px, $py)
+        $c = [DsjWin]::Avg($px, $py); $cols += ($c -join ",")
         # ramka zwykla (6,120,158) albo podswietlona, gdy kursor jest na przycisku (42,254,252)
         if ([Math]::Abs($c[0] - 6) -lt 30 -and [Math]::Abs($c[1] - 120) -lt 30 -and [Math]::Abs($c[2] - 158) -lt 30) { $ok++ }
         elseif ([Math]::Abs($c[0] - 42) -lt 35 -and $c[1] -gt 215 -and $c[2] -gt 215) { $ok++ }
     }
+    $Exp.colors = "$ok/7 [" + ($cols -join " ") + "]"
     if ($ok -lt 6) { return $false }
     # przerwy miedzy przyciskami nie maja koloru ramki (jednolity pasek u dolu ekranu nie zostanie wziety za przyciski)
     foreach ($pt in @(@(503, 1022), @(817, 1022))) {
         $c = [DsjWin]::Avg([int]($pt[0] * $lay.sx), [int]($pt[1] * $lay.sy))
-        if ([Math]::Abs($c[0] - 6) -lt 30 -and [Math]::Abs($c[1] - 120) -lt 30 -and [Math]::Abs($c[2] - 158) -lt 30) { return $false }
+        if ([Math]::Abs($c[0] - 6) -lt 30 -and [Math]::Abs($c[1] - 120) -lt 30 -and [Math]::Abs($c[2] - 158) -lt 30) { $Exp.colors += " przerwa"; return $false }
     }
     return $true
+}
+# wpis do dziennika najwyzej raz na jeden ekran wynikow (ten sam powod nie zasmieca dziennika)
+function Exp-Log([string]$why, [bool]$ok = $false) {
+    if ($Exp.said -contains $why) { return }
+    $Exp.said += $why
+    Log "Auto-eksport: $why" $ok
 }
 function Auto-Export($cfg) {
     $Exp.tick = $Exp.tick + 1
     if ($Exp.tick % 5 -ne 0) { return }                 # co ok. 2 s
-    if (-not $Scr.winocr -or -not $Scr.gamePid) { return }
+    if (-not $Scr.winocr) { if (-not $Exp.noOcr) { $Exp.noOcr = $true; Log "Auto-eksport nie dziala: brak rozpoznawania tekstu Windows" $false }; return }
+    $fg = [DsjWin]::ForegroundPid()
+    # gra na wierzchu: zapamietany proces gry albo (gdy program wystartowal przy menu) proces o nazwie gry
+    if ($fg -ne $Scr.gamePid) {
+        try { $pn = (Get-Process -Id $fg -ErrorAction Stop).ProcessName } catch { $pn = "" }
+        if ($pn -match 'ski|dsj') { $Scr.gamePid = $fg } else { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @(); return }
+    }
     $lay = @(Get-Layouts)[0]
-    if (-not (Results-Screen $lay)) { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; return }
-    if ([DsjWin]::ForegroundPid() -ne $Scr.gamePid) { return }
+    $byColor = Results-Screen $lay
+    if (-not $byColor) {
+        # kolory ramek nie pasuja (np. inna wersja gry): co ok. 4 s sprawdzamy napis na przyciskach
+        if ($Exp.tick % 10 -ne 0) { return }
+    }
     $bmp = Grab $lay 60 995 1110 55
     try { $t = Ocr-Text $bmp } finally { $bmp.Dispose() }
     $f = Fold $t
-    if ($f -notmatch 'eksport') { return }
+    if ($f -notmatch 'eksport') {
+        if ($byColor) { Exp-Log "ekran wynikow po kolorach, ale nie widze napisu Eksportuj (odczyt: '$t')" }
+        else { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @() }
+        return
+    }
+    if (-not $byColor) { Exp-Log "ekran wynikow rozpoznany po napisie (kolory ramek: $($Exp.colors))" $true }
     # "Nastepny zawodnik: ..." nad przyciskami = seria jeszcze trwa (klasyfikacja w trakcie); eksport dopiero na koncowych wynikach
     $bn = Grab $lay 60 958 1100 38
-    try { $nx = Fold (Ocr-Text $bn) } finally { $bn.Dispose() }
-    if ($nx -match 'nastepny') { return }
+    try { $nxt = Ocr-Text $bn } finally { $bn.Dispose() }
+    if ((Fold $nxt) -match 'nastepny') { Exp-Log "seria jeszcze trwa ('$nxt') - czekam na koncowe wyniki" $true; return }
     $leftNow = "czekaj"; if ($f -match 'kontynuuj') { $leftNow = "kontynuuj" }
     $need = (-not $Exp.handled) -or ($Exp.left -eq "czekaj" -and $leftNow -eq "kontynuuj")
     $Exp.left = $leftNow
-    if (-not $need -or $Exp.clicks -ge 3) { return }
+    if (-not $need) { return }
+    if ($Exp.clicks -ge 3) { Exp-Log "kliknieto juz 3 razy na tym ekranie - wiecej nie klikam" $false; return }
     $cx = [int](660 * $lay.sx); $cy = [int](1022 * $lay.sy)
     [DsjWin]::Click($cx, $cy)
     $Exp.handled = $true; $Exp.clicks = $Exp.clicks + 1
-    Log "Ekran wynikow: kliknieto Eksportuj statystyki" $true
+    Log "Ekran wynikow: kliknieto Eksportuj statystyki (przyciski: '$t')" $true
 }
 
 # Start skoczka: licznik w prawym gornym rogu (10.0, 9.6 ...) zatrzymuje sie, gdy skoczek rusza z belki.
@@ -756,7 +778,7 @@ function Send-OnBar($cfg, $lay) {
     $wm = [regex]::Match($w, '(\d{1,2}\.\d)'); $ws = $null; if ($wm.Success) { $ws = [double]::Parse($wm.Groups[1].Value, $Inv) }
     if ($null -eq $Run.hill) { $Run.hill = Read-HillNow $lay }
     $Run.lastGate = $g.gate
-    Send-State $cfg "belka" $Run.hill.hill ([ordered]@{ hs = $Run.hill.hs; gate = $g.gate; gate_start = $Jmp.startGate; gate_change = $g.change; wind_ms = $ws })
+    Send-State $cfg "belka" $Run.hill.hill ([ordered]@{ hs = $Run.hill.hs; gate = $g.gate; gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_change = $g.change; wind_ms = $ws })
 }
 function Arrow-Feature($lay) {
     $ab = Grab $lay 1745 62 140 95
@@ -778,7 +800,7 @@ function Run-Watch($cfg, $lay) {
         # (dwa kolejne odczyty inne niz zamrozony i malejace, zeby jeden zly odczyt nie wywolal drugiego startu)
         if ($null -ne $Run.frozen -and $null -ne $Run.prev -and $v -ne $Run.frozen -and $Run.prev -ne $Run.frozen -and $v -lt $Run.prev) {
             $Run.sent = $false; $Run.same = 0; $Run.prev = $v; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false
-            $sg = Read-GateLine $lay; $Jmp.startGate = $sg.gate; $Jmp.startChange = $sg.change
+            $sg = Read-GateLine $lay; $Jmp.startGate = $sg.gate; $Jmp.startChange = $sg.change; $Jmp.juryFrom = $null
             return
         }
         $Run.prev = $v
@@ -791,7 +813,16 @@ function Run-Watch($cfg, $lay) {
         $mine = $true
         if ($Scr.winocr) { $bn0 = Grab $lay 125 1013 560 44; try { $mine = Is-MyName (Ocr-Text $bn0) $cfg.skoczek } finally { $bn0.Dispose() } }
         $Run.mine = $mine; $Run.ticks = 0
-        if ($mine) { Send-OnBar $cfg $lay }
+        if ($mine) {
+            # belka startowa = pierwszy odczyt, gdy NASZ skoczek siedzi juz na belce (odliczanie ruszylo).
+            # Inna niz wczesniej widziana (poprzedni skoczek) = zmiana jury, nie trenera.
+            $old = $Jmp.startGate; $sg = Read-GateLine $lay
+            if ($null -ne $sg.gate) {
+                if ($null -ne $old -and $old -ne $sg.gate) { $Jmp.juryFrom = $old }
+                $Jmp.startGate = $sg.gate; $Jmp.startChange = $sg.change
+            }
+            Send-OnBar $cfg $lay
+        }
     } elseif ($Run.mine) {
         # trener zmienia belke w trakcie odliczania: sprawdzamy co ok. 2 odczyty i od razu wysylamy nowa belke
         $Run.ticks = $Run.ticks + 1
@@ -806,11 +837,11 @@ function Run-Watch($cfg, $lay) {
         if (-not (Is-MyName $nm $cfg.skoczek)) { return }
     }
     # powtorka skoku: male klatki ekranu w tle az do ladowania (wylaczenie: "powtorka": false)
-    # plynna powtorka: domyslnie 12 klatek na sekunde (ustawienie "powtorka_kl_s", 4-20), ostatnie ok. 9 s przed ladowaniem
+    # plynna powtorka calego skoku: od startu z belki do ladowania (najwyzej 25 s), domyslnie 12 klatek na sekunde (ustawienie "powtorka_kl_s", 4-20)
     if ($cfg.zrzuty -and (Rep-On $cfg)) {
         $kls = 12; try { if ($cfg.powtorka_kl_s) { $kls = [int]$cfg.powtorka_kl_s } } catch {}
         $kls = [Math]::Max(4, [Math]::Min(20, $kls)); $iv = [int](1000 / $kls)
-        try { [DsjReplay]::Start($iv, [Math]::Min(110, [int](9000 / $iv))) } catch { $Rep.off = $true }
+        try { [DsjReplay]::Start($iv, [int](25000 / $iv) + 2) } catch { $Rep.off = $true }
     }
     if ((Count-Today) -ge ((Day-Limit $cfg) - 50)) { Log "Start skoczka nie wyslany: blisko dziennego limitu wiadomosci" $false; return }
     $dir = $null; $pred = 0
@@ -827,7 +858,7 @@ function Run-Watch($cfg, $lay) {
     if ($null -eq $Run.hill) { $Run.hill = Read-HillNow $lay }
     $rhill = $Run.hill.hill; $rhs = $Run.hill.hs
     $msg = [ordered]@{ v = $Version; t = "run"; nick = $cfg.nick; hill = $rhill; hs = $rhs; gate = $g.gate; gate_change = $g.change; gate_pts = $g.pts
-        gate_start = $Jmp.startGate; min = $g.min; wind_ms = $ws; wind_dir = $dir; wind_n = [DsjWind]::Count; series = ($bar.dists.Count + 1); ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); adm = $cfg.admin }
+        gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; min = $g.min; wind_ms = $ws; wind_dir = $dir; wind_n = [DsjWind]::Count; series = ($bar.dists.Count + 1); ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); adm = $cfg.admin }
     $msg.uid = Sha1 ("run|" + $cfg.nick + "|" + $msg.ts)
     Gui-Stan $msg
     $dtxt = "kierunek: ucze sie"; if ($dir -eq "tail") { $dtxt = "w plecy" } elseif ($dir -eq "head") { $dtxt = "pod narty" }
@@ -855,7 +886,7 @@ function Screen-Tick($cfg) {
         foreach ($lay in (Get-Layouts)) { if (Bar-Present $lay) { $found = $lay; break } }
         if (-not $found) {
             if ([DsjReplay]::Running) { [DsjReplay]::Clear() }
-            $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null
+            $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null; $Jmp.juryFrom = $null
             $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.hill = $null
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
             try { Hill-Info $cfg } catch { Log-Err "menu" $_ }
@@ -864,6 +895,9 @@ function Screen-Tick($cfg) {
         }
         $Scr.gamePid = [DsjWin]::ForegroundPid()      # pasek skoku widac tylko w grze: zapamietujemy jej proces
         if ($ResW.on) { $ResW.on = $false; Gui-Stan ([ordered]@{ t = "state"; st = "wyniki"; on = $false }) }
+        # ekran wynikow, ktorego kolory nie pasuja (np. inna wersja gry), z kursorem na "Kontynuuj" wyglada jak pasek skoku:
+        # dopoki nie ruszylo odliczanie, auto-eksport sprawdza tez napis na przyciskach
+        if ($cfg.auto_eksport -and -not $Run.seen -and -not $Run.sent) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
         $n = Bar-Count $found
         if ($null -ne $Jmp.baseCount -and $null -eq $Jmp.startGate -and $Jmp.state -eq "idle") {
             $sg2 = Read-GateLine $found; $Jmp.startGate = $sg2.gate; $Jmp.startChange = $sg2.change
