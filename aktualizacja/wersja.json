@@ -1,5 +1,5 @@
 {
-  "wersja": "13.12.2026-16",
+  "wersja": "13.12.2026-17",
   "opis": [
     "Rekordy skoczni z gry (LR i WR z ekranu wyników) trafiają na tablicę obok naszego rekordu.",
     "Auto-eksport: rozpoznaje ekran wyników także po napisie na przyciskach (gdy kolory ramek nie pasują) i każdą decyzję zapisuje w Dzienniku.",
