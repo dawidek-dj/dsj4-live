@@ -17,7 +17,7 @@ Unicode true
 !define EXE "Deluxe Ski Jump 4 - Live.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DSJ4Live"
 !ifndef VER
-  !define VER "13.12.2026-12"
+  !define VER "13.12.2026-13"
 !endif
 
 Name "${APP}"
@@ -87,29 +87,29 @@ Function RolePage
   Pop $0
   ${NSD_CreateRadioButton} 0 0 100% 12u "Gracz"
   Pop $hRGracz
-  ${NSD_CreateRadioButton} 0 14u 100% 12u "Admin (Dawid) - wymaga hasła"
+  ${NSD_CreateRadioButton} 0 12u 100% 12u "Admin (Dawid) - wymaga hasła"
   Pop $hRAdmin
-  ${NSD_CreateLabel} 12u 30u 60u 12u "Hasło admina:"
+  ${NSD_CreateLabel} 12u 27u 60u 12u "Hasło admina:"
   Pop $0
-  ${NSD_CreatePassword} 75u 28u 150u 13u ""
+  ${NSD_CreatePassword} 75u 25u 150u 13u ""
   Pop $hPass
-  ${NSD_CreateLabel} 0 50u 100% 12u "Link od admina (admin widzi go w oknie swojego programu):"
+  ${NSD_CreateLabel} 0 43u 100% 10u "Link od admina (admin widzi go w oknie swojego programu):"
   Pop $hLinkLbl
-  ${NSD_CreateText} 0 62u 100% 13u "$vLink"
+  ${NSD_CreateText} 0 53u 100% 13u "$vLink"
   Pop $hLink
-  ${NSD_CreateLabel} 0 84u 120u 12u "Twoja nazwa na tablicy:"
+  ${NSD_CreateLabel} 0 72u 120u 12u "Twoja nazwa na tablicy:"
   Pop $0
-  ${NSD_CreateText} 125u 82u 120u 13u "$vNick"
+  ${NSD_CreateText} 125u 70u 120u 13u "$vNick"
   Pop $hNick
-  ${NSD_CreateLabel} 0 102u 120u 12u "Twój skoczek (jak w grze):"
+  ${NSD_CreateLabel} 0 88u 120u 12u "Twój skoczek (jak w grze):"
   Pop $0
-  ${NSD_CreateText} 125u 100u 120u 13u "$vJumper"
+  ${NSD_CreateText} 125u 86u 120u 13u "$vJumper"
   Pop $hJumper
-  ${NSD_CreateLabel} 0 120u 120u 12u "Konkursów w sezonie:"
+  ${NSD_CreateLabel} 0 104u 120u 12u "Konkursów w sezonie:"
   Pop $0
-  ${NSD_CreateNumber} 125u 118u 40u 13u "$vComps"
+  ${NSD_CreateNumber} 125u 102u 40u 13u "$vComps"
   Pop $hComps
-  ${NSD_CreateLabel} 0 136u 100% 12u "Puste pola możesz uzupełnić później w ${APP} - Setup."
+  ${NSD_CreateLabel} 0 121u 100% 12u "Puste pola możesz uzupełnić później w ${APP} - Setup."
   Pop $0
   ${NSD_OnClick} $hRGracz RoleChanged
   ${NSD_OnClick} $hRAdmin RoleChanged

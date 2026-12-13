@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -24,7 +25,8 @@ class OknoGlowne : Form
     public Func<string> FriendLink = () => "";
     public bool IsAdmin;
     public Action Restart;
-    public Action OpenSettings;
+    public Action<Panel> FillSettings;   // buduje formularz ustawien w zakladce
+    TabControl tabs; TabPage tSet; Panel setPanel;
 
     Label statusBig, statusSub, verLbl, connLbl, nickLbl;
     Panel statusDot;
@@ -54,10 +56,15 @@ class OknoGlowne : Form
         top.Resize += (s, e) => { liveLbl.Left = top.Width - liveLbl.Width - 18; liveDot.Left = liveLbl.Left - 18; };
         MakeRound(liveDot);
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
+        tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
         var tLive = new TabPage("Na żywo") { BackColor = Bg, Padding = new Padding(14) };
         var tLog = new TabPage("Dziennik") { BackColor = Bg, Padding = new Padding(8) };
-        tabs.TabPages.Add(tLive); tabs.TabPages.Add(tLog);
+        tSet = new TabPage("Ustawienia") { BackColor = Bg };
+        setPanel = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Bg };
+        tSet.Controls.Add(setPanel);
+        tabs.TabPages.Add(tLive); tabs.TabPages.Add(tSet); tabs.TabPages.Add(tLog);
+        // za kazdym wejsciem czytamy plik od nowa (mogl go zmienic Setup)
+        tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedTab == tSet) ReloadSettings(); };
 
         // karta stanu
         var cState = Card(tLive, 14, 12, 110);
@@ -95,7 +102,7 @@ class OknoGlowne : Form
         bOpen.Click += (s, e) => { try { Process.Start(MyLink()); } catch { } };
         bMy.Click += (s, e) => Copy(MyLink(), "Skopiowano Twój prywatny link. Nie wysyłaj go nikomu.");
         bFriend.Click += (s, e) => Copy(FriendLink(), "Skopiowano link dla kolegi (bez Twojego klucza).");
-        bSettings.Click += (s, e) => { if (OpenSettings != null) OpenSettings(); };
+        bSettings.Click += (s, e) => tabs.SelectedTab = tSet;
         bRestart.Click += (s, e) => { if (Restart != null) Restart(); };
 
         var foot = new Label { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gray,
@@ -140,6 +147,16 @@ class OknoGlowne : Form
     {
         if (string.IsNullOrEmpty(text)) return;
         try { Clipboard.SetText(text); MessageBox.Show(this, msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Information); } catch { }
+    }
+
+    void ReloadSettings()
+    {
+        setPanel.SuspendLayout();
+        foreach (Control c in setPanel.Controls.Cast<Control>().ToArray()) c.Dispose();
+        setPanel.Controls.Clear();
+        setPanel.AutoScrollPosition = new Point(0, 0);
+        if (FillSettings != null) FillSettings(setPanel);
+        setPanel.ResumeLayout();
     }
 
     public void SetAdmin(bool admin) { IsAdmin = admin; bFriend.Visible = admin; }
