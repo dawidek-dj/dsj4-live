@@ -17,7 +17,7 @@ Unicode true
 !define EXE "Deluxe Ski Jump 4 - Live.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DSJ4Live"
 !ifndef VER
-  !define VER "13.12.2026-9"
+  !define VER "13.12.2026-11"
 !endif
 
 Name "${APP}"
@@ -64,6 +64,8 @@ Var hLink
 Var hLinkLbl
 Var hNick
 Var hJumper
+Var hComps
+Var vComps
 Var vRole
 Var vLink
 Var vNick
@@ -102,7 +104,11 @@ Function RolePage
   Pop $0
   ${NSD_CreateText} 125u 100u 120u 13u "$vJumper"
   Pop $hJumper
-  ${NSD_CreateLabel} 0 122u 100% 20u "Nazwę i skoczka możesz zostawić puste: program zapyta o nie przy pierwszym uruchomieniu."
+  ${NSD_CreateLabel} 0 120u 120u 12u "Konkursów w sezonie:"
+  Pop $0
+  ${NSD_CreateNumber} 125u 118u 40u 13u "$vComps"
+  Pop $hComps
+  ${NSD_CreateLabel} 0 136u 100% 12u "Puste pola możesz uzupełnić później w ${APP} - Setup."
   Pop $0
   ${NSD_OnClick} $hRGracz RoleChanged
   ${NSD_OnClick} $hRAdmin RoleChanged
@@ -138,6 +144,7 @@ Function RolePageLeave
   ${NSD_GetText} $hLink $vLink
   ${NSD_GetText} $hNick $vNick
   ${NSD_GetText} $hJumper $vJumper
+  ${NSD_GetText} $hComps $vComps
   ${NSD_GetState} $hRAdmin $0
   ${If} $0 == ${BST_CHECKED}
     ${NSD_GetText} $hPass $1
@@ -164,7 +171,7 @@ Section "Program (wymagany)" SecMain
   File "/oname=${EXE}" "..\DSJ4-Live.exe"
   FileOpen $0 "$INSTDIR\wybor.txt" w
   FileWriteWord $0 0xFEFF
-  FileWriteUTF16LE $0 "rola=$vRole$\r$\nlink=$vLink$\r$\nnick=$vNick$\r$\nskoczek=$vJumper$\r$\n"
+  FileWriteUTF16LE $0 "rola=$vRole$\r$\nlink=$vLink$\r$\nnick=$vNick$\r$\nskoczek=$vJumper$\r$\nkonkursy=$vComps$\r$\n"
   FileClose $0
   FileOpen $0 "$INSTDIR\instalator.txt" w
   FileWrite $0 "Zainstalowane instalatorem. Program i ustawienia: %LOCALAPPDATA%\${APP}$\r$\n"
