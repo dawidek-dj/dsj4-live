@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-21"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "13.12.2026-22"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -913,7 +913,7 @@ function Run-Watch($cfg, $lay) {
     Gui-Stan $msg
     $dtxt = "kierunek: ucze sie"; if ($dir -eq "tail") { $dtxt = "w plecy" } elseif ($dir -eq "head") { $dtxt = "pod narty" }
     $State.last = "lot|"
-    try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($msg | ConvertTo-Json -Compress); Log "Start skoczka: belka $($g.gate), wiatr $ws m/s ($dtxt)" $true } catch {}
+    try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($msg | ConvertTo-Json -Compress); Log "Start skoczka: belka $($g.gate), wiatr $ws m/s ($dtxt; strzalka $(([double]$Run.a).ToString('0.000', $Inv)), probek $([DsjWind]::AsymCount))" $true } catch {}
 }
 
 # Nakladka na ekran gry (w oknie programu) pokazuje tabelke z rywalem na ekranie wynikow gry: co ok. 2 s

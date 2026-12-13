@@ -1,6 +1,7 @@
 {
-  "wersja": "13.12.2026-21",
+  "wersja": "13.12.2026-22",
   "opis": [
+    "Kierunek wiatru (w plecy / pod narty) widać na tablicy już na starcie i w locie, także zanim program nauczy się strzałki.",
     "Poprawka: okno programu pokazuje właściwy numer wersji (wcześniej po aktualizacji do 20 dalej było widać 19).",
     "Nakładka: nowy pasek u góry ekranu w trakcie konkursu. Pokazuje, czy kolega już skoczył w tej serii (jeszcze nie skakał / na belce / w locie), a po jego skoku odległość, notę, miejsce i różnicę punktów. Włącznik w Ustawieniach.",
     "Nakładka: przy skoku kolegi (komunikat, pasek, tabelka) widać też odległość, belkę (zmiana trenera albo jury), wiatr w m/s z kierunkiem (pod narty / w plecy) i punkty za belkę i wiatr.",
