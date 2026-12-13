@@ -20,15 +20,16 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("DSJ4 Live")]
-[assembly: AssemblyProduct("DSJ4 Live")]
+[assembly: AssemblyTitle("Deluxe Ski Jump 4 - Live")]
+[assembly: AssemblyProduct("Deluxe Ski Jump 4 - Live")]
 [assembly: AssemblyDescription("Wyniki na zywo z Deluxe Ski Jump 4")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-5";
+    const string StarterVer = "13.12.2026-7";
+    const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
     const string DefaultPassHash = "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d";
@@ -37,6 +38,7 @@ static class Starter
     static string Dir;           // folder instalacji (tam, gdzie lezy exe)
     static string ExePath;
     static string Branch = "main";
+    static string InstalledExe = null;   // tryb po instalatorze: exe w Program Files (tylko do odczytu)
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
 
     class Net : WebClient
@@ -55,33 +57,64 @@ static class Starter
     static int Main(string[] args)
     {
         try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }   // TLS 1.2
-        try { Console.Title = "DSJ4 Live"; } catch { }
+        try { Console.Title = AppName; } catch { }
         ExePath = Assembly.GetExecutingAssembly().Location;
         Dir = Path.GetDirectoryName(ExePath);
 
-        bool skipUpdate = false, afterSelf = false, consoleOnly = false;
+        bool skipUpdate = false, afterSelf = false, consoleOnly = false, showFolder = false;
+        string folderArg = null;
         var pass = new List<string>();
         foreach (var a in args)
         {
             if (a == "--bez-aktualizacji") skipUpdate = true;
+            else if (a.StartsWith("--folder=")) folderArg = a.Substring(9);
+            else if (a.StartsWith("--z=")) InstalledExe = a.Substring(4);
+            else if (a == "--pokaz-folder") showFolder = true;
             else if (a == "--po-aktualizacji") afterSelf = true;
             else if (a == "--konsola") consoleOnly = true;
             else if (a.StartsWith("--galaz=")) Branch = a.Substring(8);
             else pass.Add(a);
         }
 
-        try { foreach (var f in Directory.GetFiles(Dir, "*.old")) { try { File.Delete(f); } catch { } } } catch { }
+        // zainstalowany instalatorem (np. w Program Files): program, ustawienia i aktualizacje trzymamy
+        // w AppData uzytkownika, wiec aktualizacja nigdy nie potrzebuje uprawnien administratora
+        if (folderArg == null && File.Exists(Path.Combine(Dir, "instalator.txt")))
+        {
+            string data = DataDir();
+            if (showFolder) { Directory.CreateDirectory(data); Process.Start("explorer.exe", "\"" + data + "\""); return 0; }
+            string local = Path.Combine(Path.Combine(data, "starter"), AppName + ".exe");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(local));
+                if (!File.Exists(local) || File.GetLastWriteTimeUtc(ExePath) > File.GetLastWriteTimeUtc(local)) File.Copy(ExePath, local, true);
+            }
+            catch (Exception e) { if (!File.Exists(local)) { Fail("Nie udalo sie przygotowac folderu " + data + ": " + Short(e)); return 1; } }
+            var fwd = new List<string>(args); fwd.Add("--folder=" + data); fwd.Add("--z=" + ExePath);
+            var pi = new ProcessStartInfo(local, JoinArgs(fwd.ToArray())) { UseShellExecute = false, WorkingDirectory = data };
+            using (var p = Process.Start(pi)) { p.WaitForExit(); return p.ExitCode; }
+        }
+        if (folderArg != null) { Dir = folderArg; Directory.CreateDirectory(Dir); }
+
+        // stara nazwa pliku: zmieniamy na nowa (dzialajacy exe mozna przemianowac)
+        if (folderArg == null) try
+        {
+            string named = Path.Combine(Dir, AppName + ".exe");
+            if (string.Equals(Path.GetFileName(ExePath), "DSJ4-Live.exe", StringComparison.OrdinalIgnoreCase) && !File.Exists(named))
+            { File.Move(ExePath, named); ExePath = named; }
+        }
+        catch { }
+        try { foreach (var f in Directory.GetFiles(Path.GetDirectoryName(ExePath), "*.old")) { try { File.Delete(f); } catch { } } } catch { }
 
         Line("==============================================================", ConsoleColor.Cyan);
-        Line(" DSJ4 Live - starter " + StarterVer, ConsoleColor.Cyan);
+        Line(" " + AppName + " - starter " + StarterVer, ConsoleColor.Cyan);
         Line("==============================================================", ConsoleColor.Cyan);
 
         // exe lezy luzem np. na Pulpicie: instalujemy do osobnego folderu DSJ4-Live obok
-        if (!Directory.Exists(Path.Combine(Dir, "program")) && Directory.GetFileSystemEntries(Dir).Length > 4)
+        if (folderArg == null && !Directory.Exists(Path.Combine(Dir, "program")) && Directory.GetFileSystemEntries(Dir).Length > 4)
         {
             string target = Path.Combine(Dir, "DSJ4-Live");
             Directory.CreateDirectory(target);
-            string newExe = Path.Combine(target, "DSJ4-Live.exe");
+            string newExe = Path.Combine(target, AppName + ".exe");
             File.Copy(ExePath, newExe, true);
             Line(" Instaluje w folderze: " + target, ConsoleColor.White);
             Process.Start(new ProcessStartInfo(newExe, JoinArgs(args)) { UseShellExecute = false, WorkingDirectory = target });
@@ -163,6 +196,8 @@ static class Starter
         }
         ApplyRole(cfgPath, role, admin);
         if (role == "admin") ShowInvite(cfgPath);
+        if (InstalledExe == null) MakeShortcuts(); else CleanPortableShortcuts();
+        if (InstalledExe != null && role == "admin") Line(" Folder z ustawieniami: " + Dir + " (w Menu Start: \"" + AppName + " - folder ustawien\")", ConsoleColor.DarkGray);
 
         // 3. aktualizacja plikow
         if (manifest != null && tree != null)
@@ -337,7 +372,7 @@ static class Starter
             if (!string.IsNullOrEmpty(up))
                 foreach (var sub in new[] { "Downloads", "Pobrane", "OneDrive\\Pulpit", "OneDrive\\Desktop", "OneDrive\\Dokumenty", "OneDrive\\Documents" }) roots.Add(Path.Combine(up, sub));
             string parent = Path.GetDirectoryName(Dir);
-            if (!string.IsNullOrEmpty(parent)) roots.Add(parent);
+            if (!string.IsNullOrEmpty(parent) && InstalledExe == null) roots.Add(parent);
             string best = null; DateTime bestT = DateTime.MinValue;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var root in roots)
@@ -378,6 +413,64 @@ static class Starter
         catch (Exception e) { Line(" (nie udalo sie przeszukac starych instalacji: " + Short(e) + ")", ConsoleColor.DarkGray); }
     }
 
+    // skrot w Menu Start (wyszukiwarka Windows go znajduje) i na Pulpicie; poprawiany, gdy exe zmieni miejsce
+    static void MakeShortcuts()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+        try
+        {
+            string menu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            bool first = !File.Exists(Path.Combine(menu, AppName + ".lnk"));
+            foreach (var folder in new[] { menu, desk })
+            {
+                if (string.IsNullOrEmpty(folder)) continue;
+                string lnk = Path.Combine(folder, AppName + ".lnk");
+                if (folder == desk && !first && !File.Exists(lnk)) continue;   // skasowany z Pulpitu: nie wciskamy go znowu
+                Type t = Type.GetTypeFromProgID("WScript.Shell");
+                if (t == null) return;
+                object shell = Activator.CreateInstance(t);
+                object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+                Type st = sc.GetType();
+                string cur = Convert.ToString(st.InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null));
+                if (string.Equals(cur, ExePath, StringComparison.OrdinalIgnoreCase)) continue;
+                st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { ExePath });
+                st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Dir });
+                st.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { ExePath + ",0" });
+                st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "Wyniki na zywo z Deluxe Ski Jump 4" });
+                st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+                Line(" Skrot \"" + AppName + "\" jest w " + (folder == menu ? "Menu Start" : "na Pulpicie") + ".", ConsoleColor.Green);
+            }
+        }
+        catch (Exception e) { Line(" (nie udalo sie zrobic skrotu: " + Short(e) + ")", ConsoleColor.DarkGray); }
+    }
+
+    static string DataDir()
+    {
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+    }
+
+    // po instalacji: stare skroty z wersji bez instalatora (Menu Start i Pulpit uzytkownika) usuwamy, zeby nie bylo dwoch
+    static void CleanPortableShortcuts()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+        try
+        {
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            if (t == null) return;
+            object shell = Activator.CreateInstance(t);
+            foreach (var sf in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+            {
+                string lnk = Path.Combine(Environment.GetFolderPath(sf), AppName + ".lnk");
+                if (!File.Exists(lnk)) continue;
+                object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+                string cur = Convert.ToString(sc.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null));
+                if (!string.Equals(cur, InstalledExe, StringComparison.OrdinalIgnoreCase)) { File.Delete(lnk); Line(" Usunalem stary skrot: " + lnk, ConsoleColor.DarkGray); }
+            }
+        }
+        catch { }
+    }
+
     static string NewRoom()
     {
         var b = new byte[4];
@@ -410,10 +503,17 @@ static class Starter
         Line(" " + link, ConsoleColor.Yellow);
         try
         {
-            WriteText(Path.Combine(Dir, "LINK-DLA-KOLEGI.txt"),
-                "Ten link wyslij koledze. Wkleja go przy pierwszym uruchomieniu DSJ4-Live.exe\r\n" +
-                "w okienku \"Kim jestes?\". Nie ma w nim Twojego klucza admina.\r\n" +
-                "Ten sam link jest na tablicy w panelu admina jako \"Link dla widzow\".\r\n\r\n" + link + "\r\n");
+            string text = "Ten link wyslij koledze. Wkleja go przy pierwszym uruchomieniu programu\r\n" +
+                "Deluxe Ski Jump 4 - Live w okienku \"Kim jestes?\". Nie ma w nim Twojego klucza admina.\r\n" +
+                "Ten sam link jest na tablicy w panelu admina jako \"Link dla widzow\".\r\n\r\n" + link + "\r\n";
+            string mine = Path.Combine(Dir, "LINK-DLA-KOLEGI.txt");
+            bool firstTime = !File.Exists(mine);
+            WriteText(mine, text);
+            if (InstalledExe != null && firstTime)      // folder programu jest ukryty w AppData: za pierwszym razem kopia na Pulpit
+            {
+                string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                if (!string.IsNullOrEmpty(desk) && Directory.Exists(desk)) WriteText(Path.Combine(desk, "LINK-DLA-KOLEGI.txt"), text);
+            }
         }
         catch { }
     }
@@ -488,7 +588,7 @@ static class Starter
     {
         Application.EnableVisualStyles();
         var form = new Form();
-        form.Text = "DSJ4 Live – pierwsze uruchomienie (wersja " + StarterVer + ")";
+        form.Text = AppName + " – pierwsze uruchomienie (wersja " + StarterVer + ")";
         form.FormBorderStyle = FormBorderStyle.FixedDialog;
         form.MaximizeBox = false; form.MinimizeBox = false;
         form.StartPosition = FormStartPosition.CenterScreen;
@@ -518,13 +618,13 @@ static class Starter
         {
             if (rAdmin.Checked && !CheckPass(tPass.Text, hash))
             {
-                MessageBox.Show(form, "Złe hasło admina. Jeśli jesteś zwykłym graczem, zaznacz „Gracz”.", "DSJ4 Live", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, "Złe hasło admina. Jeśli jesteś zwykłym graczem, zaznacz „Gracz”.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 tPass.SelectAll(); tPass.Focus(); return;
             }
             string r = needRoom ? tRoom.Text.Trim() : null;
             if (needRoom && !rAdmin.Checked && CleanRoom(r) == "")
             {
-                MessageBox.Show(form, "Wklej link od admina. Admin widzi go w oknie programu DSJ4 Live jako „Link dla kolegi do instalacji”.", "DSJ4 Live", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(form, "Wklej link od admina. Admin widzi go w oknie programu DSJ4 Live jako „Link dla kolegi do instalacji”.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 tRoom.Focus(); return;
             }
             chosenRole = rAdmin.Checked ? "admin" : "gracz"; chosenRoom = r;

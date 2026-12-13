@@ -23,12 +23,12 @@ Wejdź na https://app.netlify.com/drop, załóż darmowe konto
 i przeciągnij folder program\tablica. Dostaniesz adres typu
 https://cos-tam.netlify.app
 
-AKTUALIZACJE PROGRAMU (DSJ4-Live.exe)
+AKTUALIZACJE PROGRAMU ("Deluxe Ski Jump 4 - Live.exe")
 -------------------------------------
 Program u Ciebie i u kolegi pobiera nowe wersje sam, z Twojego repozytorium
 dsj4-live na GitHubie (folder "aktualizacja" i plik index.html).
 Nowa wersja trafia do Was obu w chwili, gdy klikniesz "Merge" w pull requeście
-od Claude'a. Przy następnym uruchomieniu DSJ4-Live.exe każdy z Was ją dostanie.
+od Claude'a. Przy następnym uruchomieniu "Deluxe Ski Jump 4 - Live.exe" każdy z Was ją dostanie.
 Nie trzeba już wysyłać koledze paczek zip.
 Hasło admina (do okienka "Kim jesteś?") dostałeś w czacie. Nie zapisuj go
 w repozytorium, bo repozytorium jest publiczne.

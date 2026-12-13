@@ -6,7 +6,7 @@ poprosi o link od admina. Admin widzi go w oknie swojego programu jako
 "Link dla kolegi do instalacji".
 
 1. Rozpakuj ten folder, np. na Pulpit.
-2. Kliknij dwa razy DSJ4-Live.exe.
+2. Kliknij dwa razy "Deluxe Ski Jump 4 - Live.exe".
    Przy każdym uruchomieniu program sam sprawdza, czy jest nowa wersja,
    i sam ją instaluje. Nic nie trzeba pobierać ręcznie.
    Za pierwszym razem pojawi się okienko "Kim jesteś?": zaznacz "Gracz".
@@ -48,11 +48,11 @@ Nowe w wersji 13.12.2026-2
 
 Nowe w wersji 13.12.2026-1
 --------------------------
-- DSJ4-Live.exe zamiast START.bat: przy każdym uruchomieniu sprawdza na GitHubie,
+- "Deluxe Ski Jump 4 - Live.exe" zamiast START.bat: przy każdym uruchomieniu sprawdza na GitHubie,
   czy jest nowa wersja programu, i sama ją instaluje (Twoje ustawienia, nick,
   link i douczone wzorce wiatru zostają). Potem od razu włącza program.
 - Za pierwszym razem pyta, czy jesteś graczem, czy adminem (admin wpisuje hasło).
-- START.bat dalej działa, ale bez aktualizacji. Używaj DSJ4-Live.exe.
+- START.bat dalej działa, ale bez aktualizacji. Używaj "Deluxe Ski Jump 4 - Live.exe".
 - Windows może za pierwszym razem pokazać niebieskie okno "System Windows
   ochronił ten komputer". Kliknij "Więcej informacji", potem "Uruchom mimo to".
   Program nie ma płatnego podpisu cyfrowego, dlatego Windows go nie zna.
@@ -113,7 +113,7 @@ Gdy coś nie działa
 ------------------
 - Belka i wiatr nie przychodzą: ustaw w grze tryb "okno bez ramek" (borderless)
   albo zwykłe okno. W pełnym ekranie Windows może nie dawać programowi obrazu gry.
-- Uruchom DSJ4-Live.exe -Diagnostyka (w wierszu poleceń w tym folderze).
+- Uruchom "Deluxe Ski Jump 4 - Live.exe" -Diagnostyka (w wierszu poleceń w tym folderze).
   Po każdym skoku program zapisze zrzut ekranu i odczytany tekst
   w folderze program\diagnostyka.
   Prześlij je, a poprawię odczyt.
@@ -125,8 +125,8 @@ Gdy coś nie działa
 - "nie znalazłem skoczka" znaczy, że nazwa skoczka różni się od tej w grze.
   Popraw ją w pliku program\ustawienia.json (pole "skoczek").
 - Sprawdzenie pliku bez wysyłania: przeciągnij plik .txt z folderu
-  Dokumenty\Deluxe Ski Jump 4\Stats na DSJ4-Live.exe.
-- Jeśli Windows pokaże ostrzeżenie przy DSJ4-Live.exe, wybierz "Więcej informacji"
+  Dokumenty\Deluxe Ski Jump 4\Stats na "Deluxe Ski Jump 4 - Live.exe".
+- Jeśli Windows pokaże ostrzeżenie przy "Deluxe Ski Jump 4 - Live.exe", wybierz "Więcej informacji"
   i "Uruchom mimo to".
 - Nie ma internetu albo GitHub nie odpowiada: program uruchomi wersję, która już
   jest na komputerze, i spróbuje zaktualizować się następnym razem.
