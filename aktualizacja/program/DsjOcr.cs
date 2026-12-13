@@ -347,7 +347,7 @@ public static class DsjWind {
     }
   }
   public static void AddAsym(double a, int sign) {
-    if (sign == 0 || Math.Abs(a) < 0.06) return;
+    if (sign == 0 || Math.Abs(a) < 0.02) return;
     asv.Add(a); asl.Add(sign > 0 ? 1 : -1);
     while (asv.Count > 200) { asv.RemoveAt(0); asl.RemoveAt(0); }
     if (afile == null) return;
@@ -357,10 +357,11 @@ public static class DsjWind {
   }
   // +1 w plecy, -1 pod narty, 0 = nie wiadomo
   public static int PredictAsym(double a) {
-    if (Math.Abs(a) < 0.06) return 0;
+    if (Math.Abs(a) < 0.02) return 0;
     int agree = 0, all = 0;
     for (int i = 0; i < asv.Count; i++) { all++; if (Math.Sign(asv[i]) == asl[i]) agree++; }
-    if (all < 3) return 0;
+    // za malo probek: grot strzalki (wiecej jasnych pikseli) po prawej = wiatr w plecy (sprawdzone na zdjeciu z gry)
+    if (all < 3) return Math.Sign(a);
     double r = (double)agree / all;
     if (r >= 0.8) return Math.Sign(a);
     if (r <= 0.2) return -Math.Sign(a);
