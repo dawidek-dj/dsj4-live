@@ -517,7 +517,7 @@ static class Starter
         bool isAdmin = Str(inst, "rola", "") == "admin";
 
         var f = new Form { Text = AppName + " – ustawienia", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-            StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 9.5f), ClientSize = new Size(560, 590) };
+            StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 9.5f), ClientSize = new Size(560, 570) };
         try { f.Icon = Icon.ExtractAssociatedIcon(InstalledExe ?? ExePath); } catch { }
         int y = 14;
         Func<string, TextBox> row = (label) =>
@@ -548,7 +548,7 @@ static class Starter
         var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
         var cShots = chk("zrzuty", "Zrzut ekranu po skoku", true);
         var cReplay = chk("powtorka", "Powtórka skoku (krótkie wideo)", true);
-        var tFps = row("Klatek powtórki na sekundę (4–20):"); tFps.Text = Str(cfg, "powtorka_kl_s", "12"); tFps.Width = 60;
+        var tFps = row("Klatek powtórki na sekundę:"); tFps.Text = Str(cfg, "powtorka_kl_s", "12"); tFps.Width = 60;
 
         y += 4;
         Func<string> myLink = () =>
@@ -568,7 +568,7 @@ static class Starter
         bFr.Click += (s, e) => { try { Clipboard.SetText(friendLink()); MessageBox.Show(f, "Skopiowano link dla kolegi (bez Twojego klucza).", AppName); } catch { } };
         f.Controls.Add(bFr);
         y += 40;
-        f.Controls.Add(new Label { Left = 16, Top = y, Width = 525, Height = 48, ForeColor = Color.DimGray,
+        f.Controls.Add(new Label { Left = 16, Top = y, Width = 525, Height = 66, ForeColor = Color.DimGray,
             Text = "Zmiany zadziałają po ponownym uruchomieniu programu. Nazwę i pokój zmieniajcie najlepiej między sezonami: wyniki są zapisane pod nazwą gracza, a pokój musi być ten sam u obu graczy." });
         var ok = new Button { Text = "Zapisz", Left = 350, Top = f.ClientSize.Height - 46, Width = 90, Height = 32 };
         var cancel = new Button { Text = "Anuluj", Left = 450, Top = f.ClientSize.Height - 46, Width = 90, Height = 32, DialogResult = DialogResult.Cancel };
