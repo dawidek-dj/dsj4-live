@@ -1,0 +1,101 @@
+TABLICA NA TELEFONIE (robisz to raz, kolega nic nie robi)
+=========================================================
+
+Dlaczego to działa w dwóch różnych miejscach:
+program u każdego z was wysyła wyniki przez internet do wspólnego pokoju
+(serwer ntfy.sh). Tablica czyta je stamtąd. Nie ma znaczenia, gdzie jesteście,
+wystarczy internet. Trzeba tylko raz wrzucić stronę tablicy do internetu.
+
+Sposób 1: GitHub Pages (masz już konto na GitHubie)
+---------------------------------------------------
+1. Zaloguj się na github.com i kliknij "New repository".
+   Nazwa: dsj4-live, zaznacz "Public", kliknij "Create repository".
+2. Kliknij "uploading an existing file" i przeciągnij plik:
+   program\tablica\index.html  ->  "Commit changes".
+3. Wejdź w Settings -> Pages. W "Branch" wybierz "main" i "/ (root)", kliknij Save.
+4. Po 1-2 minutach strona działa pod adresem:
+
+   https://TWOJA-NAZWA.github.io/dsj4-live/
+
+Sposób 2: Netlify Drop
+----------------------
+Wejdź na https://app.netlify.com/drop, załóż darmowe konto
+i przeciągnij folder program\tablica. Dostaniesz adres typu
+https://cos-tam.netlify.app
+
+AKTUALIZACJE PROGRAMU (DSJ4-Live.exe)
+-------------------------------------
+Program u Ciebie i u kolegi pobiera nowe wersje sam, z Twojego repozytorium
+dsj4-live na GitHubie (folder "aktualizacja" i plik index.html).
+Nowa wersja trafia do Was obu w chwili, gdy klikniesz "Merge" w pull requeście
+od Claude'a. Przy następnym uruchomieniu DSJ4-Live.exe każdy z Was ją dostanie.
+Nie trzeba już wysyłać koledze paczek zip.
+Hasło admina (do okienka "Kim jesteś?") dostałeś w czacie. Nie zapisuj go
+w repozytorium, bo repozytorium jest publiczne.
+Repozytorium musi zostać publiczne, inaczej program kolegi nie pobierze aktualizacji.
+
+WAŻNE PRZY KAŻDEJ AKTUALIZACJI
+------------------------------
+Podmień w repozytorium na GitHubie plik index.html na nowy z program\tablica\index.html
+(Add file -> Upload files -> przeciągnij -> Commit changes). Po 1-2 minutach odśwież stronę w telefonie.
+Na komputerze uruchom ponownie START.bat.
+
+Linki do tablicy (komputer i telefon)
+-------------------------------------
+START.bat sam otwiera tablicę z GitHuba z Twoim prywatnym linkiem, np.:
+
+  https://dawidek-dj.github.io/dsj4-live/?pokoj=dsj4-xxxxxxxx&k=TWOJ-KLUCZ
+
+Końcówka "k=..." to Twój tajny klucz (program losuje go sam i zapisuje w
+program\ustawienia.json w polu "klucz"). Link wyświetla się też w oknie programu:
+przepisz go do telefonu albo wyślij sobie. Nie wysyłaj go koledze, bo z Twoim
+kluczem miałby panel admina. Kolega ma swój własny klucz i link na swoim komputerze.
+Bez klucza tablica pokazuje tylko PODGLĄD (wyniki widać, ale bez czatu i panelu).
+Gdy klucz wycieknie, skasuj wartość pola "klucz" w ustawieniach: program wylosuje nowy.
+Chcesz zamiast GitHuba plik na komputerze? Wpisz w ustawieniach "tablica": "lokalna".
+
+Na górze tablicy jest pasek "WIDOK ADMINA / WIDOK GRACZA / PODGLĄD". Tablica sama
+rozpoznaje, kim jesteś, po kluczu z linku (program musi być choć raz włączony).
+
+Ty jesteś adminem (pole "admin" w ustawieniach). Na Twojej tablicy jest panel:
+prośby kolegi o poprawki (Zezwól / Odrzuć), przycisk ✎ przy każdym wyniku
+i sekcję "Czyszczenie tablicy". Tablica pisze tam, który sezon trwa, ile ma
+konkursów i jakie były wcześniejsze sezony. Przycisk "Wyczyść tylko sezon N"
+kasuje sam bieżący, niedokończony sezon, a wcześniejsze zostają (np. gdy
+zaczęliście sezon 3 i go nie dokończyliście). Przez 12 godzin możesz to cofnąć
+przyciskiem "Cofnij to czyszczenie". "Wyczyść wszystko" czyści tablicę u obu
+(nowy Puchar Świata). Możesz też zaznaczyć
+"Pozwól graczowi ... czyścić tablicę" - wtedy kolega też zobaczy ten przycisk.
+"Usuń wybrany konkurs z tablicy" kasuje jeden konkurs (np. po awarii laptopa,
+gdy usuwacie skocznie w grze i skaczecie dalej).
+
+Sezony: po tylu konkursach, ile wpisaliście w "konkursy_ps", tablica sama
+zaczyna nowy sezon. Nic nie trzeba czyścić, stare sezony zostają (przyciski
+"Sezon 1 / Sezon 2 / Wszystkie" nad klasyfikacją). Jeśli chcecie zacząć sezon
+wcześniej, kliknij w panelu "Zacznij nowy sezon od następnego konkursu".
+Klasyfikacja ma dwie punktacje: 1 pkt za wygrany konkurs (remis po pół)
+i punkty FIS liczone tylko między Wami (1. miejsce 100, 2. miejsce 80).
+Niżej jest sekcja STATYSTYKI: forma (wykres), bilans, rekordy, osiągnięcia
+i podsumowanie sezonu, które można zapisać jako obrazek.
+
+Kopie: na dole tablicy jest "Zapisz sesję do pliku" i "Wczytaj sesję z pliku".
+Tablica sama robi kopię co 10 minut i tuż przed każdym wyczyszczeniem
+(lista "Kopia z ..."). Twoje "Przywróć" albo "Wczytaj" wraca wyniki u wszystkich.
+
+Serwer trzyma wiadomości 12 godzin. Twoja tablica sama odświeża na nim starsze
+konkursy, więc otwieraj ją przy każdej sesji gry (wystarczy, że jest otwarta
+na komputerze) - wtedy kolega na nowym telefonie zobaczy cały sezon.
+Zrzuty ekranu serwer kasuje po 3 godzinach.
+
+
+
+PŁATNY SERWER (ntfy Supporter)
+------------------------------
+1. Na https://ntfy.sh/app załóż konto, potem "Upgrade" i wybierz Supporter.
+2. W ntfy.sh/app wejdź w Account -> Access tokens -> Create access token.
+   Skopiuj token (zaczyna się od tk_...).
+3. Wpisz go w program\ustawienia.json w polu "token" - u siebie i u kolegi
+   (najprościej wpisz go w paczce kolegi przed wysłaniem), np.:  "token": "tk_abc123..."
+4. Program sam dopisze token do Twojego linku tablicy.
+Od tej chwili wszystko liczy się do limitu Twojego konta (2 500 wiadomości dziennie
+na Was obu), a program przestaje oszczędzać zrzuty ekranu przy 225.

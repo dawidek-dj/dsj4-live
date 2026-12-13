@@ -1,0 +1,33 @@
+# Aktualizacje programu DSJ4 Live
+
+DSJ4-Live.exe (starter) przy każdym uruchomieniu:
+
+1. pyta GitHub API o najnowszy commit gałęzi `main` tego repozytorium,
+2. czyta `aktualizacja/wersja.json` z tego commita,
+3. porównuje skróty plików (git blob SHA z `git/trees`) z plikami na komputerze,
+4. pobiera tylko zmienione pliki z `raw.githubusercontent.com/<commit>/...`,
+5. uruchamia `program/DSJ4-Live.ps1` w tym samym oknie.
+
+Pierwsze uruchomienie pyta o rolę (gracz / admin z hasłem) i zapisuje ją w
+`program/instalacja.json`. Gracz ma w `ustawienia.json` pole `admin` = nick admina
+z `wersja.json`; admin ma tam swój nick.
+
+## Jak wydać nową wersję
+
+- Zmieniony program wrzuć do `aktualizacja/program/` (ps1, cs), tablicę jak dotąd do `index.html`
+  w katalogu głównym (starter bierze ją stamtąd).
+- Podbij `wersja` i wpisz `opis` w `aktualizacja/wersja.json` (to widzi gracz w oknie).
+- Po merge do `main` obaj gracze dostają wersję przy następnym starcie.
+- Nowy plik dla graczy: dopisz go do `pliki`. `"rola": "admin"` = tylko u admina,
+  `"tylko_gdy_brak": true` = nie nadpisuj (np. douczone wzorce wiatru).
+- Nigdy nie dodawaj `ustawienia.json`, `moja_tablica.html`, `licznik.json`, `opcje.json`,
+  `instalacja.json`: to pliki gracza. Repozytorium jest publiczne: bez kodów pokoju, kluczy, tokenów, hasła.
+
+## Starter
+
+Źródło: `aktualizacja/zrodla/DSJ4-Live-starter.cs`. Kompilacja:
+
+    mcs -sdk:4.5 -target:exe -out:aktualizacja/DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll aktualizacja/zrodla/DSJ4-Live-starter.cs
+
+Nowy `DSJ4-Live.exe` w repozytorium starter też podmienia sam (stary plik zmienia nazwę na `.old`).
+Opcje: `--bez-aktualizacji`, `--konsola` (pytania w konsoli zamiast okienka), `--galaz=<nazwa>` (test innej gałęzi).

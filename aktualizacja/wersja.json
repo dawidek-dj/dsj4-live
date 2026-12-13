@@ -1,0 +1,18 @@
+{
+  "wersja": "13.12.2026-1",
+  "opis": [
+    "Nowy starter DSJ4-Live.exe: sam sprawdza i instaluje aktualizacje przy każdym uruchomieniu."
+  ],
+  "admin": "Dawid",
+  "haslo_admina_sha256": "66e016e1b41af0b0a5cb227b75dbe8d64bf43d5aa9b8c39650f6149f6a93b5e1",
+  "pliki": [
+    { "plik": "DSJ4-Live.exe", "zrodlo": "aktualizacja/DSJ4-Live.exe", "exe": true },
+    { "plik": "program/DSJ4-Live.ps1", "zrodlo": "aktualizacja/program/DSJ4-Live.ps1" },
+    { "plik": "program/DsjOcr.cs", "zrodlo": "aktualizacja/program/DsjOcr.cs" },
+    { "plik": "program/tablica/index.html", "zrodlo": "index.html" },
+    { "plik": "program/wiatr_wzorce.txt", "zrodlo": "aktualizacja/program/wiatr_wzorce.txt", "tylko_gdy_brak": true },
+    { "plik": "START.bat", "zrodlo": "aktualizacja/START.bat" },
+    { "plik": "CZYTAJ.txt", "zrodlo": "aktualizacja/CZYTAJ.txt" },
+    { "plik": "TYLKO-DLA-CIEBIE-tablica-w-internecie.txt", "zrodlo": "aktualizacja/TYLKO-DLA-CIEBIE-tablica-w-internecie.txt", "rola": "admin" }
+  ]
+}

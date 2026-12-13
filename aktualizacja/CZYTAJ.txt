@@ -1,0 +1,123 @@
+DSJ4 LIVE - wyniki na żywo z gry dwóch graczy
+==============================================
+
+Nic nie trzeba instalować. Przy nowej instalacji program zapyta o kod wspólnego
+pokoju: dostaniesz go od admina (to część linku tablicy po "pokoj=").
+
+1. Rozpakuj ten folder, np. na Pulpit.
+2. Kliknij dwa razy DSJ4-Live.exe.
+   Przy każdym uruchomieniu program sam sprawdza, czy jest nowa wersja,
+   i sam ją instaluje. Nic nie trzeba pobierać ręcznie.
+   Za pierwszym razem pojawi się okienko "Kim jesteś?": zaznacz "Gracz".
+   (Admin wpisuje tam swoje hasło.)
+   Potem program zapyta o kilka rzeczy:
+   - Twoją nazwę na tablicy (np. Tomek),
+   - imię i nazwisko Twojego skoczka, dokładnie jak w grze,
+   - ile konkursów ma Wasz Puchar Świata (wpiszcie obaj tę samą liczbę).
+3. Graj. Po wylądowaniu poczekaj ok. 2 sekundy (na skoczniach z przelicznikami
+   aż pojawią się ramki "Belka" i "Wiatr"). Program sam odczyta z ekranu odległość,
+   notę, miejsce, belkę (także obniżoną przez trenera) i punkty za belkę i wiatr,
+   zrobi zrzut ekranu i wyśle wszystko rywalowi.
+   Na ekranie wyników program sam kliknie "Eksportuj statystyki" - dzięki temu
+   tablica zna dokładne miejsce wśród zawodników komputera. Okno gry musi być
+   wtedy na wierzchu. Wyłączenie: w program\ustawienia.json "auto_eksport": false.
+4. Tablica z wynikami otworzy się sama w przeglądarce.
+   Twój prywatny link do tablicy program pokazuje też w swoim oknie. Przepisz go
+   do telefonu (działa z każdego miejsca), ale nie dawaj go nikomu: to Twój klucz.
+   Na górze jest klasyfikacja łączna (1 pkt za wygrany konkurs), niżej konkurs,
+   w którym właśnie skaczesz. Strzałkami < > albo z listy "Wszystkie konkursy"
+   wrócisz do wcześniejszych konkursów.
+   Jeśli trener obniży belkę przed startem, program to zauważy (porówna belkę
+   z początku rozbiegu z tą po skoku) i pokaże, czy skok dał 95% HS i bonus.
+   Gdy rywal już skończył konkurs, a Ty ruszasz z belki, tablica pokaże,
+   ile metrów potrzebujesz (bez wiatru, z wiatrem w plecy i pod narty, przy notach 54 pkt).
+   Dane skoczni program czyta sam z ekranu "Następne zawody" przed konkursem.
+   Na tablicy jest też czat.
+   Na dole tablicy możesz zapisać sesję do pliku albo pobrać automatyczną kopię.
+   Gdy program źle odczyta wynik, na tablicy w danym konkursie kliknij
+   "Poproś admina o poprawkę". Po zgodzie admina przy Twoim nazwisku pojawi się ✎.
+
+Nowe w wersji 13.12.2026-1
+--------------------------
+- DSJ4-Live.exe zamiast START.bat: przy każdym uruchomieniu sprawdza na GitHubie,
+  czy jest nowa wersja programu, i sama ją instaluje (Twoje ustawienia, nick,
+  link i douczone wzorce wiatru zostają). Potem od razu włącza program.
+- Za pierwszym razem pyta, czy jesteś graczem, czy adminem (admin wpisuje hasło).
+- START.bat dalej działa, ale bez aktualizacji. Używaj DSJ4-Live.exe.
+- Windows może za pierwszym razem pokazać niebieskie okno "System Windows
+  ochronił ten komputer". Kliknij "Więcej informacji", potem "Uruchom mimo to".
+  Program nie ma płatnego podpisu cyfrowego, dlatego Windows go nie zna.
+  Jeśli antywirus zablokuje plik, przywróć go z kwarantanny i dodaj folder
+  DSJ4-Live do wyjątków.
+
+Nowe w wersji 12.12.2026-11
+---------------------------
+- Automatyczny "Eksportuj statystyki" działa też, gdy kursor stoi na "Kontynuuj".
+  Program klika go tylko na końcowych wynikach serii (bez "Następny zawodnik"),
+  więc tablica od razu pokazuje końcowe miejsce i awans.
+- Upadek: program widzi gwiazdkę przy odległości na pasku gry. Tablica pokazuje
+  "*" i napis UPADEK, a taki skok nie liczy się do żadnych rekordów.
+- Płynna powtórka skoku: 12 klatek na sekundę zamiast 4, większe klatki
+  (ostatnie ok. 9 s przed lądowaniem). Na tablicy gra jak krótkie wideo.
+  Liczbę klatek zmienisz w program\ustawienia.json: "powtorka_kl_s" (4-20).
+- Po każdym skoku okno programu pisze obciążenie, np.
+  "Powtorka: 108 klatek w 9.0 s (12.0 kl./s), klatka sr. 16 ms, procesor 20% jednego rdzenia".
+  Jeśli gra zacina, zmniejsz "powtorka_kl_s" albo admin przełączy Ci "Tylko zdjęcie".
+  Przy bardzo dużym obciążeniu program sam wyłącza powtórkę do restartu.
+
+Nowe w wersji 12.12.2026-8
+--------------------------
+- Admin może na tablicy przełączyć każdemu graczowi "Powtórka" albo "Tylko zdjęcie".
+  Program sprawdza to co minutę i zapamiętuje (plik program\opcje.json).
+  Przy każdym skoku z powtórką program wysyła swoje obciążenie, więc admin je widzi.
+- Statystyki: kalendarz sezonu, bilans na każdej skoczni, eksport sezonu do Excela i PDF.
+- Link dla widzów (w panelu admina): znajomi oglądają wyniki bez żadnych uprawnień.
+
+Nowe w wersji 12.12.2026-7
+--------------------------
+- "DO POBICIA": gdy rywal już skoczył w tej serii, a Ty siadasz na belce, tablica
+  pokazuje zieloną grafikę jak w telewizji: ile metrów trzeba, żeby objąć prowadzenie.
+- Pojedynek na żywo: różnica punktów między Wami po każdym etapie (kwalifikacje,
+  1. seria, 2. seria), od razu po wylądowaniu.
+- Rekordy życiowe każdego gracza na każdej skoczni i "NOWY REKORD ŻYCIOWY".
+- Statystyki "Wiatr i belka": punkty za wiatr, decyzje trenera, bonusy za 95% HS.
+- Tryb TV na duży ekran: przycisk "Tryb TV" na dole tablicy (tylko karta FIS i wyniki).
+- Powtórka skoku: w trakcie lotu program robi małe klatki ekranu (320x180, ok. 4 na
+  sekundę) i wysyła je razem ze zrzutem po skoku jako jeden plik, więc nie zużywa
+  dodatkowych wiadomości. Na tablicy kliknij "POWTÓRKA SKOKU".
+  Program mierzy obciążenie i pisze w oknie np. "Powtorka: 34 klatek ..., procesor 3%".
+  Gdy obciążenie jest za duże, sam wyłącza powtórkę do ponownego uruchomienia.
+  Wyłączenie na stałe: w program\ustawienia.json "powtorka": false.
+
+Okno programu musi być otwarte w trakcie gry (możesz je zminimalizować).
+
+Obciążenie komputera
+--------------------
+Program co 0,4 s kopiuje z ekranu tylko dolny pasek z nazwiskiem i wynikiem
+i porównuje cyfry z wzorcami czcionki gry (trwa to ok. pół milisekundy).
+Rozpoznawanie nazwiska i nazwy skoczni włącza się raz na skok.
+Darmowy serwer przyjmuje 250 wiadomości dziennie z jednego internetu; program
+liczy je i przy 225 przestaje wysyłać zrzuty ekranu (wyniki idą dalej).
+Zużycie procesora jest praktycznie zerowe, gra nie zwolni.
+
+Gdy coś nie działa
+------------------
+- Belka i wiatr nie przychodzą: ustaw w grze tryb "okno bez ramek" (borderless)
+  albo zwykłe okno. W pełnym ekranie Windows może nie dawać programowi obrazu gry.
+- Uruchom DSJ4-Live.exe -Diagnostyka (w wierszu poleceń w tym folderze).
+  Po każdym skoku program zapisze zrzut ekranu i odczytany tekst
+  w folderze program\diagnostyka.
+  Prześlij je, a poprawię odczyt.
+- Wyłączenie odczytu ekranu: w program\ustawienia.json ustaw "odczyt_ekranu": false.
+- Konkursy bez kwalifikacji: w program\ustawienia.json ustaw "kwalifikacje": false.
+  Domyślnie jest true, więc pierwszy skok w konkursie tablica liczy jako kwalifikacje.
+- W oknie programu przy każdym pliku jest informacja, co się z nim stało
+  (zielone OK = wysłano).
+- "nie znalazłem skoczka" znaczy, że nazwa skoczka różni się od tej w grze.
+  Popraw ją w pliku program\ustawienia.json (pole "skoczek").
+- Sprawdzenie pliku bez wysyłania: przeciągnij plik .txt z folderu
+  Dokumenty\Deluxe Ski Jump 4\Stats na DSJ4-Live.exe.
+- Jeśli Windows pokaże ostrzeżenie przy DSJ4-Live.exe, wybierz "Więcej informacji"
+  i "Uruchom mimo to".
+- Nie ma internetu albo GitHub nie odpowiada: program uruchomi wersję, która już
+  jest na komputerze, i spróbuje zaktualizować się następnym razem.
