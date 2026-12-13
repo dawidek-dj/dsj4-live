@@ -4,7 +4,7 @@
 // Za pierwszym razem pyta, kim jest gracz (gracz albo admin z haslem).
 //
 // Kompilacja (Linux/mono albo Windows):
-//   mcs -sdk:4.5 -target:exe -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs
+//   mcs -sdk:4.5 -target:exe -win32icon:DSJ4-Live.ico -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs
 //
 // Napisy w konsoli bez polskich znakow (stara czcionka konsoli psuje ogonki), w okienku z ogonkami.
 using System;
@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-4";
+    const string StarterVer = "13.12.2026-5";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
     const string DefaultPassHash = "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d";
@@ -115,6 +115,13 @@ static class Starter
             }
         }
 
+        // najpierw nowy starter (zanim cokolwiek zapyta), potem reszta plikow
+        if (manifest != null && tree != null && !afterSelf)
+        {
+            try { if (Update(manifest, tree, commit, "", false, args, true) == 2) return 0; }
+            catch (Exception e) { Line(" Nie udalo sie podmienic startera: " + Short(e), ConsoleColor.Yellow); }
+        }
+
         string admin = Str(manifest, "admin", DefaultAdmin);
         string passHash = Str(manifest, "haslo_admina_sha256", DefaultPassHash);
 
@@ -192,7 +199,7 @@ static class Starter
     }
 
     // ------------------------------------------------------------------ aktualizacja
-    static int Update(Dictionary<string, object> manifest, Dictionary<string, string> tree, string commit, string role, bool afterSelf, string[] args)
+    static int Update(Dictionary<string, object> manifest, Dictionary<string, string> tree, string commit, string role, bool afterSelf, string[] args, bool exeOnly = false)
     {
         var files = manifest.ContainsKey("pliki") ? manifest["pliki"] as object[] : null;
         if (files == null) return 0;
@@ -216,6 +223,7 @@ static class Starter
             f["_local"] = local;
             if (isExe) { if (!afterSelf) exeEntry = f; } else todo.Add(f);
         }
+        if (exeOnly) { if (exeEntry == null) return 0; todo.Clear(); }
         if (exeEntry == null && todo.Count == 0)
         {
             Line(" Masz najnowsza wersje (" + Str(manifest, "wersja", "?") + ").", ConsoleColor.Green);
@@ -487,6 +495,7 @@ static class Starter
         form.Font = new Font("Segoe UI", 10f);
         form.ClientSize = new Size(440, needRoom ? 330 : 250);
         form.TopMost = true;
+        try { form.Icon = Icon.ExtractAssociatedIcon(ExePath); } catch { }
 
         var title = new Label { Text = "Kim jesteś?", Font = new Font("Segoe UI", 14f, FontStyle.Bold), Left = 20, Top = 15, AutoSize = true };
         var rPlayer = new RadioButton { Text = "Gracz", Left = 24, Top = 60, Width = 380, Checked = true };
