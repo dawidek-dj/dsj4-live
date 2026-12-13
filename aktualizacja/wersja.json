@@ -1,20 +1,47 @@
 {
-  "wersja": "13.12.2026-2",
+  "wersja": "13.12.2026-3",
   "opis": [
-    "Menu główne gry rozpoznawane (tablica nie zgaduje konkursu).",
-    "Kierunek wiatru na starcie: nauka po kształcie strzałki.",
-    "Klasyfikacja Pucharu Świata pomijana bez błędu."
+    "Pierwsza instalacja: program sam znajduje poprzedni folder i przenosi ustawienia (ten sam link do tablicy).",
+    "Gracz wkleja link od admina zamiast kodu pokoju. Admin bez pokoju dostaje nowy automatycznie.",
+    "Poprawione hasło admina."
   ],
   "admin": "Dawid",
-  "haslo_admina_sha256": "66e016e1b41af0b0a5cb227b75dbe8d64bf43d5aa9b8c39650f6149f6a93b5e1",
+  "haslo_admina_sha256": "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d",
   "pliki": [
-    { "plik": "DSJ4-Live.exe", "zrodlo": "aktualizacja/DSJ4-Live.exe", "exe": true },
-    { "plik": "program/DSJ4-Live.ps1", "zrodlo": "aktualizacja/program/DSJ4-Live.ps1" },
-    { "plik": "program/DsjOcr.cs", "zrodlo": "aktualizacja/program/DsjOcr.cs" },
-    { "plik": "program/tablica/index.html", "zrodlo": "index.html" },
-    { "plik": "program/wiatr_wzorce.txt", "zrodlo": "aktualizacja/program/wiatr_wzorce.txt", "tylko_gdy_brak": true },
-    { "plik": "START.bat", "zrodlo": "aktualizacja/START.bat" },
-    { "plik": "CZYTAJ.txt", "zrodlo": "aktualizacja/CZYTAJ.txt" },
-    { "plik": "TYLKO-DLA-CIEBIE-tablica-w-internecie.txt", "zrodlo": "aktualizacja/TYLKO-DLA-CIEBIE-tablica-w-internecie.txt", "rola": "admin" }
+    {
+      "plik": "DSJ4-Live.exe",
+      "zrodlo": "aktualizacja/DSJ4-Live.exe",
+      "exe": true
+    },
+    {
+      "plik": "program/DSJ4-Live.ps1",
+      "zrodlo": "aktualizacja/program/DSJ4-Live.ps1"
+    },
+    {
+      "plik": "program/DsjOcr.cs",
+      "zrodlo": "aktualizacja/program/DsjOcr.cs"
+    },
+    {
+      "plik": "program/tablica/index.html",
+      "zrodlo": "index.html"
+    },
+    {
+      "plik": "program/wiatr_wzorce.txt",
+      "zrodlo": "aktualizacja/program/wiatr_wzorce.txt",
+      "tylko_gdy_brak": true
+    },
+    {
+      "plik": "START.bat",
+      "zrodlo": "aktualizacja/START.bat"
+    },
+    {
+      "plik": "CZYTAJ.txt",
+      "zrodlo": "aktualizacja/CZYTAJ.txt"
+    },
+    {
+      "plik": "TYLKO-DLA-CIEBIE-tablica-w-internecie.txt",
+      "zrodlo": "aktualizacja/TYLKO-DLA-CIEBIE-tablica-w-internecie.txt",
+      "rola": "admin"
+    }
   ]
 }

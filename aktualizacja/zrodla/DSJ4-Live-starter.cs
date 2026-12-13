@@ -28,10 +28,10 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-1";
+    const string StarterVer = "13.12.2026-3";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
-    const string DefaultPassHash = "66e016e1b41af0b0a5cb227b75dbe8d64bf43d5aa9b8c39650f6149f6a93b5e1";
+    const string DefaultPassHash = "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d";
     const string PassSalt = "dsj4live|";
 
     static string Dir;           // folder instalacji (tam, gdzie lezy exe)
@@ -123,9 +123,10 @@ static class Starter
         string cfgPath = Path.Combine(Dir, "program", "ustawienia.json");
         var inst = ReadJson(instPath);
         string role = Str(inst, "rola", "");
+        if (!File.Exists(cfgPath)) MigrateOldInstall();
         if (role != "admin" && role != "gracz")
         {
-            string room = null;
+            string room = null, token = null;
             bool needRoom = !File.Exists(cfgPath);
             if (needRoom && manifest == null)
             {
@@ -133,12 +134,18 @@ static class Starter
                 return 1;
             }
             if (!AskRole(admin, passHash, needRoom, consoleOnly, out role, out room)) { Line(" Anulowano.", ConsoleColor.Yellow); return 1; }
+            if (needRoom)
+            {
+                token = LinkParam(room, "token");
+                room = CleanRoom(room);
+                if (room == "" && role == "admin") { room = NewRoom(); Line(" Utworzono nowy pokoj: " + room, ConsoleColor.Green); }
+            }
             Directory.CreateDirectory(Path.Combine(Dir, "program"));
             if (needRoom)
             {
                 var cfg = new Dictionary<string, object>();
                 cfg["pokoj"] = room; cfg["serwer"] = "https://ntfy.sh"; cfg["nick"] = ""; cfg["skoczek"] = "";
-                cfg["folder_stats"] = ""; cfg["admin"] = role == "admin" ? "" : admin; cfg["token"] = "";
+                cfg["folder_stats"] = ""; cfg["admin"] = role == "admin" ? "" : admin; cfg["token"] = token ?? "";
                 WriteText(cfgPath, Json.Serialize(cfg));
             }
             inst["rola"] = role;
@@ -146,6 +153,7 @@ static class Starter
             Line(role == "admin" ? " Zapisano: ten komputer to ADMIN." : " Zapisano: ten komputer to GRACZ (admin: " + admin + ").", ConsoleColor.Green);
         }
         ApplyRole(cfgPath, role, admin);
+        if (role == "admin") ShowInvite(cfgPath);
 
         // 3. aktualizacja plikow
         if (manifest != null && tree != null)
@@ -307,6 +315,99 @@ static class Starter
         catch (Exception e) { Line(" Nie udalo sie poprawic ustawienia.json: " + Short(e), ConsoleColor.Yellow); }
     }
 
+    // poprzednia instalacja (folder ze START.bat) gdzies na Pulpicie/w Dokumentach: przenosimy ustawienia, link zostaje ten sam
+    static void MigrateOldInstall()
+    {
+        try
+        {
+            var roots = new List<string>();
+            foreach (var sf in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.UserProfile })
+            { try { string r = Environment.GetFolderPath(sf); if (!string.IsNullOrEmpty(r)) roots.Add(r); } catch { } }
+            string up = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrEmpty(up))
+                foreach (var sub in new[] { "Downloads", "Pobrane", "OneDrive\\Pulpit", "OneDrive\\Desktop", "OneDrive\\Dokumenty", "OneDrive\\Documents" }) roots.Add(Path.Combine(up, sub));
+            string parent = Path.GetDirectoryName(Dir);
+            if (!string.IsNullOrEmpty(parent)) roots.Add(parent);
+            string best = null; DateTime bestT = DateTime.MinValue;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in roots)
+            {
+                if (!Directory.Exists(root)) continue;
+                var dirs = new List<string>();
+                try
+                {
+                    foreach (var d1 in Directory.GetDirectories(root))
+                    {
+                        dirs.Add(d1);
+                        try { dirs.AddRange(Directory.GetDirectories(d1)); } catch { }
+                    }
+                }
+                catch { continue; }
+                foreach (var d in dirs)
+                {
+                    if (!seen.Add(d) || string.Equals(Path.GetFullPath(d).TrimEnd('\\', '/'), Path.GetFullPath(Dir).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) continue;
+                    string c = Path.Combine(Path.Combine(d, "program"), "ustawienia.json");
+                    if (!File.Exists(c)) continue;
+                    var cfg = ReadJson(c);
+                    if (Str(cfg, "pokoj", "") == "") continue;
+                    DateTime t = File.GetLastWriteTimeUtc(c);
+                    if (t > bestT) { bestT = t; best = d; }
+                }
+            }
+            if (best == null) return;
+            string dst = Path.Combine(Dir, "program");
+            Directory.CreateDirectory(dst);
+            foreach (var f in new[] { "ustawienia.json", "wiatr_wzorce.txt", "opcje.json", "licznik.json", "instalacja.json" })
+            {
+                string src = Path.Combine(Path.Combine(best, "program"), f);
+                if (File.Exists(src) && !File.Exists(Path.Combine(dst, f))) File.Copy(src, Path.Combine(dst, f));
+            }
+            Line(" Znalazlem poprzednia instalacje: " + best, ConsoleColor.Green);
+            Line(" Przenioslem z niej ustawienia (pokoj, nick, Twoj link do tablicy).", ConsoleColor.Green);
+        }
+        catch (Exception e) { Line(" (nie udalo sie przeszukac starych instalacji: " + Short(e) + ")", ConsoleColor.DarkGray); }
+    }
+
+    static string NewRoom()
+    {
+        var b = new byte[4];
+        using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(b);
+        return "dsj4-" + Hex(b);
+    }
+
+    static string LinkParam(string link, string name)
+    {
+        if (string.IsNullOrEmpty(link)) return null;
+        int q = link.IndexOf('?'); if (q < 0) return null;
+        foreach (var part in link.Substring(q + 1).Split('&'))
+        {
+            int e = part.IndexOf('=');
+            if (e > 0 && part.Substring(0, e) == name) { try { return Uri.UnescapeDataString(part.Substring(e + 1).Replace('+', ' ')).Trim(); } catch { return null; } }
+        }
+        return null;
+    }
+
+    // admin widzi w oknie link, ktory wysyla koledze do pierwszej instalacji (bez swojego klucza)
+    static void ShowInvite(string cfgPath)
+    {
+        var cfg = ReadJson(cfgPath);
+        string room = Str(cfg, "pokoj", ""), token = Str(cfg, "token", "");
+        if (room == "") return;
+        string board = Str(cfg, "tablica", "");
+        if (board == "" || board == "lokalna") board = "https://dawidek-dj.github.io/dsj4-live/";
+        string link = board.TrimEnd('/') + "/?pokoj=" + Uri.EscapeDataString(room) + "&widz=1" + (token != "" ? "&token=" + Uri.EscapeDataString(token) : "");
+        Line(" Link dla kolegi do instalacji (zapisany tez w pliku LINK-DLA-KOLEGI.txt):", ConsoleColor.White);
+        Line(" " + link, ConsoleColor.Yellow);
+        try
+        {
+            WriteText(Path.Combine(Dir, "LINK-DLA-KOLEGI.txt"),
+                "Ten link wyslij koledze. Wkleja go przy pierwszym uruchomieniu DSJ4-Live.exe\r\n" +
+                "w okienku \"Kim jestes?\". Nie ma w nim Twojego klucza admina.\r\n" +
+                "Ten sam link jest na tablicy w panelu admina jako \"Link dla widzow\".\r\n\r\n" + link + "\r\n");
+        }
+        catch { }
+    }
+
     static bool CheckPass(string pass, string hash)
     {
         using (var sha = SHA256.Create())
@@ -345,14 +446,19 @@ static class Starter
                 Line(" Zle haslo.", ConsoleColor.Red);
             }
         }
-        if (needRoom)
+        if (needRoom && role == "admin")
         {
-            while (string.IsNullOrEmpty(room))
+            Console.Write(" Masz juz pokoj? Wklej link tablicy (Enter = nowy pokoj): ");
+            room = (Console.ReadLine() ?? "").Trim();
+        }
+        else if (needRoom)
+        {
+            while (string.IsNullOrEmpty(CleanRoom(room)))
             {
-                Console.Write(" Kod pokoju (z linku tablicy, np. dsj4-1a2b3c4d): ");
-                string r = Console.ReadLine();
-                if (r == null) return false;
-                room = CleanRoom(r);
+                Console.Write(" Wklej link od admina (link dla kolegi z okna jego programu): ");
+                room = Console.ReadLine();
+                if (room == null) return false;
+                room = room.Trim();
             }
         }
         return true;
@@ -372,7 +478,7 @@ static class Starter
     {
         Application.EnableVisualStyles();
         var form = new Form();
-        form.Text = "DSJ4 Live – pierwsze uruchomienie";
+        form.Text = "DSJ4 Live – pierwsze uruchomienie (wersja " + StarterVer + ")";
         form.FormBorderStyle = FormBorderStyle.FixedDialog;
         form.MaximizeBox = false; form.MinimizeBox = false;
         form.StartPosition = FormStartPosition.CenterScreen;
@@ -385,13 +491,15 @@ static class Starter
         var rAdmin = new RadioButton { Text = "Admin (" + admin + ") – wymaga hasła", Left = 24, Top = 90, Width = 380 };
         var lPass = new Label { Text = "Hasło admina:", Left = 44, Top = 125, AutoSize = true, Enabled = false };
         var tPass = new TextBox { Left = 150, Top = 122, Width = 260, UseSystemPasswordChar = true, Enabled = false };
-        var lRoom = new Label { Text = "Kod pokoju (z linku tablicy, np. dsj4-1a2b3c4d):", Left = 20, Top = 170, AutoSize = true, Visible = needRoom };
+        const string roomPlayer = "Link od admina (admin widzi go w oknie swojego programu):";
+        const string roomAdmin = "Masz już pokój? Wklej link tablicy (puste = nowy pokój):";
+        var lRoom = new Label { Text = roomPlayer, Left = 20, Top = 170, AutoSize = true, Visible = needRoom };
         var tRoom = new TextBox { Left = 24, Top = 195, Width = 386, Visible = needRoom };
         var info = new Label { Left = 20, Top = needRoom ? 232 : 160, Width = 400, Height = 40, ForeColor = Color.DimGray,
             Text = "Wybór zapisuje się na tym komputerze. Program zapyta o to tylko raz." };
         var ok = new Button { Text = "Dalej", Left = 230, Top = form.ClientSize.Height - 50, Width = 85, Height = 32 };
         var cancel = new Button { Text = "Anuluj", Left = 325, Top = form.ClientSize.Height - 50, Width = 85, Height = 32, DialogResult = DialogResult.Cancel };
-        EventHandler sync = (s, e) => { lPass.Enabled = tPass.Enabled = rAdmin.Checked; if (rAdmin.Checked) tPass.Focus(); };
+        EventHandler sync = (s, e) => { lPass.Enabled = tPass.Enabled = rAdmin.Checked; lRoom.Text = rAdmin.Checked ? roomAdmin : roomPlayer; if (rAdmin.Checked) tPass.Focus(); };
         rPlayer.CheckedChanged += sync; rAdmin.CheckedChanged += sync;
 
         string chosenRole = null, chosenRoom = null;
@@ -402,10 +510,10 @@ static class Starter
                 MessageBox.Show(form, "Złe hasło admina. Jeśli jesteś zwykłym graczem, zaznacz „Gracz”.", "DSJ4 Live", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 tPass.SelectAll(); tPass.Focus(); return;
             }
-            string r = needRoom ? CleanRoom(tRoom.Text) : null;
-            if (needRoom && r == "")
+            string r = needRoom ? tRoom.Text.Trim() : null;
+            if (needRoom && !rAdmin.Checked && CleanRoom(r) == "")
             {
-                MessageBox.Show(form, "Wpisz kod pokoju. Znajdziesz go w linku do tablicy, po „pokoj=”.", "DSJ4 Live", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(form, "Wklej link od admina. Admin widzi go w oknie programu DSJ4 Live jako „Link dla kolegi do instalacji”.", "DSJ4 Live", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 tRoom.Focus(); return;
             }
             chosenRole = rAdmin.Checked ? "admin" : "gracz"; chosenRoom = r;

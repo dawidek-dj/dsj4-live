@@ -1,8 +1,9 @@
 DSJ4 LIVE - wyniki na żywo z gry dwóch graczy
 ==============================================
 
-Nic nie trzeba instalować. Przy nowej instalacji program zapyta o kod wspólnego
-pokoju: dostaniesz go od admina (to część linku tablicy po "pokoj=").
+Nic nie trzeba instalować. Przy nowej instalacji (bez starego folderu) program
+poprosi o link od admina. Admin widzi go w oknie swojego programu jako
+"Link dla kolegi do instalacji".
 
 1. Rozpakuj ten folder, np. na Pulpit.
 2. Kliknij dwa razy DSJ4-Live.exe.
