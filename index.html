@@ -488,7 +488,8 @@ function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.
   const mainAt=Math.max(0,...states.filter(x=>x.nick===n&&x.scr==="glowne").map(x=>x.ts));
   const after=Math.max(v?v.t1:0,resetAt||0,mainAt,...ctrl.filter(x=>x.t==="cut").map(x=>x.ts));const hm=states.filter(x=>x.nick===n&&x.hill&&x.ts>after).at(-1)||ctrl.filter(x=>x.t==="hill"&&x.nick===n&&x.ts>after).at(-1);
   const moved=hm&&(hk(cleanHill(hm.hill))!==hk(c?.hill)||P?.max>=2);   // ekran "Następne zawody" z inną skocznią = już po tym konkursie
-  if(P&&!P.done&&!c.prov&&P.max<2&&!moved){const nx=nextStep(c,n);return `w trakcie ${where2(c)} ${hillName(c.hill)}${nx?` · następnie: ${nx}`:""}`}
+  if(P&&!P.done&&!c.prov&&P.max<2&&!moved){const nx=nextStep(c,n);const ph=P.max===1?"1. seria konkursowa":P.qual?"kwalifikacje":"konkurs";
+    return `${ph} · ${hillName(c.hill)} (${where2(c)})${nx?` · następnie: ${nx}`:""}`}
   const N=wcN();let se=c?c.season:1,sn=c?c.sn+1:1;if(c&&(seasonBreaks().has(c.id)||(N&&c.sn>=N))){se++;sn=1}
   const tag=`${se>1||multiS()?`S${se} `:""}K${sn}`;
   let hill=hm?hillName(cleanHill(hm.hill)):"",src="";
@@ -509,18 +510,21 @@ function phaseOf(C,n){const P=C.p[n];if(!P)return "";const l=livePhase(C,n);if(l
 const ADV_Q=50,ADV_2=30;
 // nota 0.0 (dyskwalifikacja albo skok bez noty): miejsce "po lądowaniu" nic nie znaczy, awansu nie zakładamy
 const zeroNote=a=>!!a&&a.place==null&&a.total!=null&&a.total<=0.05;
+// miejsce "po lądowaniu" (z gwiazdką) to miejsce wśród tych, co już skoczyli: później może być tylko gorsze.
+// Dlatego bez końcowych wyników (eksport statystyk) awans jest pewny tylko na "nie", a na "tak" jest wstępny.
 function advInfo(P){const out=[];if(!P)return out;
-  const q=P.qual;if(q){const pl=q.place??q.lplace,w=pl?` (${pl}. w kwalifikacjach${q.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
-    const w2=pl?` (${pl}. w kwalifikacjach)`:"";
-    if(P.max>=1)out.push(["ok","AWANS DO KONKURSU"+w2]);
-    else if(P.dnq)out.push(["no","BRAK AWANSU DO KONKURSU"+w2]);
+  const q=P.qual;if(q){const pl=q.place??q.lplace;
+    if(P.max>=1)out.push(["ok","AWANS DO KONKURSU"+(q.place!=null?` (${q.place}. w kwalifikacjach)`:"")]);
+    else if(P.dnq)out.push(["no","BRAK AWANSU DO KONKURSU"+(q.place!=null?` (${q.place}. w kwalifikacjach)`:"")]);
     else if(zeroNote(q))out.push(["no","NOTA 0.0: RACZEJ BEZ AWANSU (końcowe miejsce po eksporcie statystyk)"]);
-    else if(pl)out.push(pl<=ADV_Q?["ok","AWANS DO KONKURSU"+w]:["no",`POZA ${ADV_Q}. MIEJSCEM`+w])}
-  const a=P.s[1];if(a){const pl=a.place??a.lplace,w=pl?` (${pl}. po 1. serii${a.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
-    if(P.max>=2)out.push(["ok","AWANS DO 2. SERII"+(pl?` (${pl}. po 1. serii)`:"")]);
+    else if(q.place!=null)out.push(q.place<=ADV_Q?["ok",`AWANS DO KONKURSU (${q.place}. w kwalifikacjach)`]:["no",`BRAK AWANSU (${q.place}. w kwalifikacjach)`]);
+    else if(pl)out.push(pl>ADV_Q?["no",`BRAK AWANSU (już ${pl}. po lądowaniu, a awans ma ${ADV_Q} najlepszych)`]:["nx",`WSTĘPNIE ${pl}. W KWALIFIKACJACH (po lądowaniu), CZEKAM NA WYNIKI SERII`])}
+  const a=P.s[1];if(a){const pl=a.place??a.lplace;
+    if(P.max>=2)out.push(["ok","AWANS DO 2. SERII"+(a.place!=null?` (${a.place}. po 1. serii)`:"")]);
     else if(P.max===1&&!P.done&&zeroNote(a))out.push(["no","NOTA 0.0: RACZEJ BEZ AWANSU DO 2. SERII"]);
-    else if(pl&&pl>ADV_2)out.push(["no",(P.done?"BEZ AWANSU DO 2. SERII":`POZA ${ADV_2}. MIEJSCEM`)+w]);
-    else if(pl&&!P.done)out.push(["ok","AWANS DO 2. SERII"+w])}
+    else if(a.place!=null){if(a.place>ADV_2)out.push(["no",`BEZ AWANSU DO 2. SERII (${a.place}. po 1. serii)`]);else if(!P.done)out.push(["ok",`AWANS DO 2. SERII (${a.place}. po 1. serii)`])}
+    else if(pl&&pl>ADV_2)out.push(["no",`BEZ AWANSU DO 2. SERII (już ${pl}. po lądowaniu, awans ma ${ADV_2} najlepszych)`]);
+    else if(pl&&!P.done)out.push(["nx",`WSTĘPNIE ${pl}. PO 1. SERII (po lądowaniu), CZEKAM NA WYNIKI SERII`])}
   return out}
 // co dalej w tym konkursie (po skoku gracz wie, na co czeka)
 function nextStep(C,n){const P=C.p[n],v=C.v[n];if(!P)return "";
@@ -528,7 +532,7 @@ function nextStep(C,n){const P=C.p[n],v=C.v[n];if(!P)return "";
   if(P.done)return P.max>=2?"":"kolejny konkurs";
   if(P.max>=2)return "koniec konkursu, czekamy na wyniki";
   if(P.max===1&&zeroNote(P.s[1]))return "raczej koniec konkursu (nota 0.0 w 1. serii)";
-  if(P.max===1){const pl=P.s[1].place??P.s[1].lplace;return pl&&pl>ADV_2?"2. seria tylko z awansem (top "+ADV_2+"), czekamy na koniec 1. serii":"2. seria, gdy skończy się 1. seria"}
+  if(P.max===1){const pl=P.s[1].place??P.s[1].lplace;return pl&&pl>ADV_2?"raczej kolejny konkurs (awans do 2. serii ma top "+ADV_2+")":P.s[1].place!=null?"2. seria, gdy skończy się 1. seria":"wyniki 1. serii, potem ewentualnie 2. seria"}
   if(P.qual&&zeroNote(P.qual))return "raczej kolejny konkurs (nota 0.0 w kwalifikacjach)";
   if(P.qual){const pl=P.qual.place??P.qual.lplace;return pl&&pl>ADV_Q?"1. seria tylko z awansem (top "+ADV_Q+"), czekamy na koniec kwalifikacji":"1. seria, gdy skończą się kwalifikacje"}
   return v?.qOn===true?"skok w kwalifikacjach":v?.qOn===false?"1. seria":""}
