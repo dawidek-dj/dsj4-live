@@ -396,8 +396,16 @@ static class Starter
         string board = Str(cfg, "tablica", "");
         if (board == "" || board == "lokalna") board = "https://dawidek-dj.github.io/dsj4-live/";
         string link = board.TrimEnd('/') + "/?pokoj=" + Uri.EscapeDataString(room) + "&widz=1" + (token != "" ? "&token=" + Uri.EscapeDataString(token) : "");
-        Line(" Link dla kolegi do instalacji (wklei go w okienku \"Kim jestes?\"):", ConsoleColor.White);
+        Line(" Link dla kolegi do instalacji (zapisany tez w pliku LINK-DLA-KOLEGI.txt):", ConsoleColor.White);
         Line(" " + link, ConsoleColor.Yellow);
+        try
+        {
+            WriteText(Path.Combine(Dir, "LINK-DLA-KOLEGI.txt"),
+                "Ten link wyslij koledze. Wkleja go przy pierwszym uruchomieniu DSJ4-Live.exe\r\n" +
+                "w okienku \"Kim jestes?\". Nie ma w nim Twojego klucza admina.\r\n" +
+                "Ten sam link jest na tablicy w panelu admina jako \"Link dla widzow\".\r\n\r\n" + link + "\r\n");
+        }
+        catch { }
     }
 
     static bool CheckPass(string pass, string hash)
