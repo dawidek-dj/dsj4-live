@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-17"    # wersja programu: tablica pokazuje ja na dole strony
+$ProgVer = "13.12.2026-18"    # wersja programu: tablica pokazuje ja na dole strony
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {

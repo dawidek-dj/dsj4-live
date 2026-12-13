@@ -187,6 +187,14 @@ class OknoGlowne : Form
         nickLbl.Text = text;
     }
 
+    // wersja programu w pasku u gory (z instalacja.json, po aktualizacji z wersja.json, a na koniec z "pv" programu)
+    public void SetVersion(string v)
+    {
+        if (string.IsNullOrEmpty(v)) return;
+        if (InvokeRequired) { try { BeginInvoke((Action)(() => SetVersion(v))); } catch { } return; }
+        verLbl.Text = "wersja " + v;
+    }
+
     // ---------------------------------------------------------------- program w tle
     public void StartPs(ProcessStartInfo psi)
     {
@@ -263,6 +271,7 @@ class OknoGlowne : Form
         if (t == "hello")
         {
             SetStatus("Gotowy, czekam na grę", "Włącz Deluxe Ski Jump 4. Wyniki polecą na tablicę same.", Ok);
+            SetVersion(S(d, "pv"));
             SetNick("Gracz: " + S(d, "nick") + "   ·   pokój: " + S(d, "pokoj") + "   ·   program " + S(d, "pv"));
         }
         else if (t == "state")
