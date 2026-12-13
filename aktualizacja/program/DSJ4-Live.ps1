@@ -246,6 +246,12 @@ function Post-Ntfy($cfg, [string]$topic, [string]$title, [string]$message) {
 
 $KindLabel = @{ comp = "Konkurs"; qual = "Kwalifikacje"; trial = "Seria probna"; team = "Druzynowka"; standings = "Klasyfikacja" }
 
+# okno programu (Deluxe Ski Jump 4 - Live.exe) czyta stan z linii "@@STAN {json}"; w zwyklej konsoli nic nie pisze
+function Gui-Stan($o) {
+    if ($env:DSJ4_GUI -ne "1") { return }
+    try { [Console]::Out.WriteLine("@@STAN " + ($o | ConvertTo-Json -Compress -Depth 4)); [Console]::Out.Flush() } catch {}
+}
+
 function Log([string]$text, [bool]$ok) {
     $t = Get-Date -Format "HH:mm:ss"
     if ($ok) { Write-Host "$t  OK  $text" -ForegroundColor Green } else { Write-Host "$t  !!  $text" -ForegroundColor Yellow }
@@ -522,6 +528,7 @@ function Send-Jump($cfg) {
         hs = $b.hs; min = $b.min
     }
     if ($b.fall) { $msg.fall = $true }
+    Gui-Stan $msg
     $msg.uid = Sha1 "jump|$($cfg.nick)|$($b.hill)|$(($b.dists | ForEach-Object { $_.ToString($Inv) }) -join ',')|$($b.total)|$([int]($ts / 30))"
     # powtorka sklejana przed wyslaniem skoku: obciazenie idzie w tej samej wiadomosci (admin widzi je na tablicy)
     $img = $Jmp.shot; $title = "dsj4img|" + $msg.uid + "|" + (Fold $cfg.nick)
@@ -618,6 +625,7 @@ function Hill-Info($cfg) {
     if ($null -eq $info.k -or $null -eq $info.mv) { Log "Ekran Nastepne zawody: nie udalo sie odczytac danych skoczni $hill" $false; $Hub.sent[$hill] = $true; return }
     $info.uid = Sha1 ("hill|" + $cfg.nick + "|" + $hill + "|" + $info.ts)
     try {
+        Gui-Stan $info
         Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($info | ConvertTo-Json -Compress)
         $Hub.sent[$hill] = $true
         Log "Dane skoczni $($hill): K $($info.k), 1 m = $($info.mv) pkt, wiatr $($info.head)/$($info.tail), belka $($info.gf)" $true
@@ -701,6 +709,7 @@ function Poll-Opts($cfg) {
     } catch {}
 }
 function Send-State($cfg, [string]$st, [string]$hill = "", $extra = $null) {
+    Gui-Stan ([ordered]@{ t = "state"; st = $st; hill = $hill; x = $extra })
     $key = $st + "|" + $hill
     if ($extra) { $key += "|" + $extra.gate + "|" + $extra.wind_ms + "|" + $extra.scr }
     # zwykle "menu" po "menu glowne" wysylamy (gracz wszedl do zawodow), w innych przypadkach wystarczy pierwszy stan
@@ -806,6 +815,7 @@ function Run-Watch($cfg, $lay) {
     $msg = [ordered]@{ v = $Version; t = "run"; nick = $cfg.nick; hill = $rhill; hs = $rhs; gate = $g.gate; gate_change = $g.change; gate_pts = $g.pts
         gate_start = $Jmp.startGate; min = $g.min; wind_ms = $ws; wind_dir = $dir; wind_n = [DsjWind]::Count; series = ($bar.dists.Count + 1); ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); adm = $cfg.admin }
     $msg.uid = Sha1 ("run|" + $cfg.nick + "|" + $msg.ts)
+    Gui-Stan $msg
     $dtxt = "kierunek: ucze sie"; if ($dir -eq "tail") { $dtxt = "w plecy" } elseif ($dir -eq "head") { $dtxt = "pod narty" }
     $State.last = "lot|"
     try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($msg | ConvertTo-Json -Compress); Log "Start skoczka: belka $($g.gate), wiatr $ws m/s ($dtxt)" $true } catch {}
@@ -929,7 +939,7 @@ else {
     }
 }
 
-Clear-Host
+if ($env:DSJ4_GUI -ne "1") { Clear-Host }
 Write-Host "==============================================================" -ForegroundColor Cyan
 Write-Host " DSJ4 Live $ProgVer dziala.   Gracz: $($cfg.nick)   Pokoj: $($cfg.pokoj)"
 Write-Host " Pilnuje folderu: $folder"
@@ -945,6 +955,7 @@ Write-Host "==============================================================" -For
 # "hello": tablica rozpoznaje gracza po skrocie klucza z linku; admin dostaje ah = true
 $hello = [ordered]@{ v = $Version; t = "hello"; nick = $cfg.nick; kh = (Key-Hash $cfg.klucz); ah = [bool]($cfg.nick -eq $cfg.admin); pv = $ProgVer; q = [bool]$cfg.kwalifikacje; adm = $cfg.admin; ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 $hello.uid = Sha1 ("hello|" + $cfg.nick + "|" + $hello.kh + "|" + $ProgVer + "|" + $hello.q)
+Gui-Stan ([ordered]@{ t = "hello"; nick = $cfg.nick; pokoj = $cfg.pokoj; pv = $ProgVer; board = $board })
 if ($board) { try { Start-Process $board } catch {} }
 try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($hello | ConvertTo-Json -Compress) } catch {}
 

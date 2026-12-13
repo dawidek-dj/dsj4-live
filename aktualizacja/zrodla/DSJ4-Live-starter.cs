@@ -4,7 +4,7 @@
 // Za pierwszym razem pyta, kim jest gracz (gracz albo admin z haslem).
 //
 // Kompilacja (Linux/mono albo Windows):
-//   mcs -sdk:4.5 -target:exe -win32icon:DSJ4-Live.ico -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs
+//   mcs -sdk:4.5 -target:winexe -win32icon:DSJ4-Live.ico -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs OknoGlowne.cs
 //
 // Napisy w konsoli bez polskich znakow (stara czcionka konsoli psuje ogonki), w okienku z ogonkami.
 using System;
@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-11";
+    const string StarterVer = "13.12.2026-12";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -38,7 +38,12 @@ static class Starter
     static string Dir;           // folder instalacji (tam, gdzie lezy exe)
     static string ExePath;
     static string Branch = "main";
-    static string InstalledExe = null;   // tryb po instalatorze: exe w Program Files (tylko do odczytu)
+    static string InstalledExe = null;
+    static OknoGlowne Gui;             // okno programu (null = tryb konsoli --konsola)
+    static string[] Args;
+    static bool skipUpdate, afterSelf, consoleOnly;
+    static string folderArg;
+    static List<string> pass;   // tryb po instalatorze: exe w Program Files (tylko do odczytu)
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
 
     class Net : WebClient
@@ -63,9 +68,11 @@ static class Starter
         ExePath = Assembly.GetExecutingAssembly().Location;
         Dir = Path.GetDirectoryName(ExePath);
 
-        bool skipUpdate = false, afterSelf = false, consoleOnly = false, showFolder = false, settings = false;
-        string folderArg = null;
-        var pass = new List<string>();
+        Args = args;
+        skipUpdate = false; afterSelf = false; consoleOnly = false;
+        bool showFolder = false, settings = false;
+        folderArg = null;
+        pass = new List<string>();
         foreach (var a in args)
         {
             if (a == "--bez-aktualizacji") skipUpdate = true;
@@ -115,6 +122,32 @@ static class Starter
 
         if (settings) return SettingsWindow();
 
+        if (consoleOnly) return Core();
+        Application.EnableVisualStyles();
+        Icon ico = null; try { ico = Icon.ExtractAssociatedIcon(InstalledExe ?? ExePath); } catch { }
+        Gui = new OknoGlowne(AppName, StarterVer, ico);
+        Gui.OpenSettings = () => SettingsWindow();
+        Gui.Restart = () => { Gui.StopPs(); try { Process.Start(new ProcessStartInfo(InstalledExe ?? ExePath, "--bez-aktualizacji") { UseShellExecute = false }); } catch { } Gui.Close(); };
+        Gui.Shown += (s2, e2) =>
+        {
+            var th = new Thread(() =>
+            {
+                int rc = 1;
+                try { rc = Core(); } catch (Exception ex) { Line(" Blad: " + ex.Message, ConsoleColor.Red); }
+                if (!PsStarted && rc == 0) { try { Gui.BeginInvoke((Action)(() => Gui.Close())); } catch { } }
+                else if (!PsStarted) Gui.SetStatus("Program nie wystartował", "Szczegóły w zakładce „Dziennik”.", Color.Gray);
+            });
+            th.IsBackground = true; th.SetApartmentState(ApartmentState.STA); th.Start();
+        };
+        Application.Run(Gui);
+        return 0;
+    }
+
+    static bool PsStarted;
+
+    static int Core()
+    {
+
         Line("==============================================================", ConsoleColor.Cyan);
         Line(" " + AppName + " - starter " + StarterVer, ConsoleColor.Cyan);
         Line("==============================================================", ConsoleColor.Cyan);
@@ -127,7 +160,7 @@ static class Starter
             string newExe = Path.Combine(target, AppName + ".exe");
             File.Copy(ExePath, newExe, true);
             Line(" Instaluje w folderze: " + target, ConsoleColor.White);
-            Process.Start(new ProcessStartInfo(newExe, JoinArgs(args)) { UseShellExecute = false, WorkingDirectory = target });
+            Process.Start(new ProcessStartInfo(newExe, JoinArgs(Args)) { UseShellExecute = false, WorkingDirectory = target });
             return 0;
         }
 
@@ -138,6 +171,7 @@ static class Starter
         if (!skipUpdate)
         {
             Console.Write(" Sprawdzam aktualizacje... ");
+            if (Gui != null) Gui.SetStatus("Sprawdzam aktualizacje…", "", Color.FromArgb(200, 120, 0));
             try
             {
                 using (var wc = new Net())
@@ -161,7 +195,7 @@ static class Starter
         // najpierw nowy starter (zanim cokolwiek zapyta), potem reszta plikow
         if (manifest != null && tree != null && !afterSelf)
         {
-            try { if (Update(manifest, tree, commit, "", false, args, true) == 2) return 0; }
+            try { if (Update(manifest, tree, commit, "", false, Args, true) == 2) return 0; }
             catch (Exception e) { Line(" Nie udalo sie podmienic startera: " + Short(e), ConsoleColor.Yellow); }
         }
 
@@ -175,7 +209,7 @@ static class Starter
                 Line(" Uruchamiam zainstalowana wersje. Ten stary plik i jego folder mozesz usunac.", ConsoleColor.Green);
                 RemoveShortcutsTo(ExePath);
                 var rest2 = new List<string>();
-                foreach (var a in args) if (a != "--po-aktualizacji") rest2.Add(a);
+                foreach (var a in Args) if (a != "--po-aktualizacji") rest2.Add(a);
                 Process.Start(new ProcessStartInfo(inst2, JoinArgs(rest2.ToArray())) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(inst2) });
                 return 0;
             }
@@ -244,7 +278,7 @@ static class Starter
         {
             try
             {
-                int r = Update(manifest, tree, commit, role, afterSelf, args);
+                int r = Update(manifest, tree, commit, role, afterSelf, Args);
                 if (r == 2) return 0;      // exe sie podmienil i uruchomil od nowa
                 string ver = Str(manifest, "wersja", "");
                 if (ver != "" && Str(inst, "wersja", "") != ver) { inst["wersja"] = ver; inst["rola"] = role; WriteText(instPath, Json.Serialize(inst)); }
@@ -266,6 +300,17 @@ static class Starter
             var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\"" + (pass.Count > 0 ? " " + JoinArgs(pass.ToArray()) : ""));
             psi.UseShellExecute = false;
             psi.WorkingDirectory = Dir;
+            if (Gui != null)
+            {
+                if (!EnsureConfig()) { Line(" Uzupelnij ustawienia (Ustawienia) i uruchom program ponownie.", ConsoleColor.Yellow); return 1; }
+                Gui.MyLink = () => { var c = ReadJson(Path.Combine(Dir, "program", "ustawienia.json")); string tk = Str(c, "token", ""); return BoardBase(c) + "?pokoj=" + Uri.EscapeDataString(Str(c, "pokoj", "")) + "&k=" + Str(c, "klucz", "") + (tk != "" ? "&token=" + Uri.EscapeDataString(tk) : ""); };
+                Gui.FriendLink = () => { var c = ReadJson(Path.Combine(Dir, "program", "ustawienia.json")); string tk = Str(c, "token", ""); return BoardBase(c) + "?pokoj=" + Uri.EscapeDataString(Str(c, "pokoj", "")) + "&widz=1" + (tk != "" ? "&token=" + Uri.EscapeDataString(tk) : ""); };
+                bool adm = role == "admin";
+                Gui.BeginInvoke((Action)(() => Gui.SetAdmin(adm)));
+                Gui.BeginInvoke((Action)(() => Gui.StartPs(psi)));
+                PsStarted = true;
+                return 0;
+            }
             using (var p = Process.Start(psi)) { p.WaitForExit(); code = p.ExitCode; }
         }
         catch (Exception e) { Line(" Nie udalo sie uruchomic PowerShella: " + Short(e), ConsoleColor.Red); }
@@ -635,6 +680,36 @@ static class Starter
         return 0;
     }
 
+    // program w tle nie moze o nic pytac: przed startem musza byc nazwa, skoczek, liczba konkursow i folder Stats
+    static bool EnsureConfig()
+    {
+        string cfgPath = Path.Combine(Dir, "program", "ustawienia.json");
+        for (int tries = 0; tries < 3; tries++)
+        {
+            var cfg = ReadJson(cfgPath);
+            bool changed = false;
+            string fs = Str(cfg, "folder_stats", "");
+            if (fs == "" || !Directory.Exists(fs))
+            {
+                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string found = null;
+                foreach (var b in new[] { docs, Path.Combine(home, "Documents"), Path.Combine(home, "OneDrive\\Dokumenty"), Path.Combine(home, "OneDrive\\Documents") })
+                { string pth = Path.Combine(b, "Deluxe Ski Jump 4\\Stats"); if (Directory.Exists(pth)) { found = pth; break; } }
+                if (found == null) { found = Path.Combine(docs, "Deluxe Ski Jump 4\\Stats"); try { Directory.CreateDirectory(found); } catch { } }
+                cfg["folder_stats"] = found; changed = true;
+            }
+            if (!cfg.ContainsKey("konkursy_ps")) { cfg["konkursy_ps"] = 0; changed = true; }
+            if (changed) WriteText(cfgPath, Json.Serialize(cfg));
+            if (Str(cfg, "nick", "") != "" && Str(cfg, "skoczek", "") != "") return true;
+            Gui.Invoke((Action)(() =>
+            {
+                MessageBox.Show(Gui, "Uzupełnij swoją nazwę na tablicy i skoczka (dokładnie jak w grze).", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SettingsWindow();
+            }));
+        }
+        return false;
+    }
+
     static Dictionary<string, string> ReadPick(string path)
     {
         try
@@ -794,7 +869,16 @@ static class Starter
     {
         if (!consoleOnly)
         {
-            try { return AskRoleWindow(admin, hash, needRoom, out role, out room); }
+            try
+            {
+                if (Gui != null)
+                {
+                    string r1 = null, r2 = null; bool okr = false;
+                    Gui.Invoke((Action)(() => { okr = AskRoleWindow(admin, hash, needRoom, out r1, out r2); }));
+                    role = r1; room = r2; return okr;
+                }
+                return AskRoleWindow(admin, hash, needRoom, out role, out room);
+            }
             catch (Exception e) { Line(" (okienko niedostepne: " + Short(e) + ")", ConsoleColor.DarkGray); }
         }
         return AskRoleConsole(admin, hash, needRoom, out role, out room);
@@ -933,13 +1017,25 @@ static class Starter
     }
     static void Line(string s, ConsoleColor c)
     {
+        if (Gui != null)
+        {
+            Color col = c == ConsoleColor.Green ? Color.FromArgb(110, 220, 140) : c == ConsoleColor.Yellow ? Color.FromArgb(255, 190, 90) : c == ConsoleColor.Red ? Color.FromArgb(255, 120, 120) : c == ConsoleColor.Cyan ? Color.FromArgb(120, 190, 255) : Color.Gainsboro;
+            Gui.AddLog(s, col);
+            return;
+        }
         try { Console.ForegroundColor = c; } catch { }
         Console.WriteLine(s);
         try { Console.ResetColor(); } catch { }
     }
-    static void Fail(string s) { Line(" " + s, ConsoleColor.Red); Pause(); }
+    static void Fail(string s)
+    {
+        Line(" " + s, ConsoleColor.Red);
+        if (Gui != null) { try { Gui.Invoke((Action)(() => MessageBox.Show(Gui, s, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning))); } catch { } return; }
+        Pause();
+    }
     static void Pause()
     {
+        if (Gui != null) return;
         Console.WriteLine();
         Console.Write(" Nacisnij Enter, zeby zamknac to okno.");
         try { Console.ReadLine(); } catch { }
