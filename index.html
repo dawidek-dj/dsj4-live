@@ -315,7 +315,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="13.12.2026-26";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="13.12.2026-27";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -411,7 +411,7 @@ function connect(){
   es.onerror=()=>{connected=false;status()};
   es.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.event!=="message")return;
     if(m.attachment&&/^dsj4img\|/.test(m.title||"")){const p=m.title.split("|");imgs[p[1]]={url:m.attachment.url,exp:m.attachment.expires||0,rep:/^R[\d.]+$/.test(p[3]||"")?p[3].slice(1):null};later();return}
-    if(add(JSON.parse(m.message),true))later()}catch(err){}};
+    const d=JSON.parse(m.message);if(d&&typeof d==="object"&&m.time)d.rt=m.time;if(add(d,true))later()}catch(err){}};
 }
 function uid(){return "b"+Math.random().toString(36).slice(2,12)}
 async function pub(obj,title){
@@ -467,15 +467,15 @@ const NEWHILL="Nowy konkurs";
 // która to część konkursu przy starcie z belki: kwalifikacje albo n. seria (pusto, gdy nie wiadomo)
 // co gracz robi teraz: ostatnie zdarzenie z programu (menu, belka, start, lądowanie), nie starsze niż 10 min
 function nowState(n){const t=Date.now()/1000;const ev=[];
-  const st=states.filter(x=>x.nick===n).at(-1);if(st)ev.push({ts:st.ts,s:st.st,x:st});
-  const r=runs.filter(x=>x.nick===n).at(-1);if(r)ev.push({ts:r.ts,s:"lot"});
-  const j=jumps.filter(x=>x.nick===n).at(-1);if(j)ev.push({ts:j.ts,s:"skok"});
+  const st=states.filter(x=>x.nick===n).at(-1);if(st)ev.push({ts:st.ts,age:ageOf(st),s:st.st,x:st});
+  const r=runs.filter(x=>x.nick===n).at(-1);if(r)ev.push({ts:r.ts,age:ageOf(r),s:"lot"});
+  const j=jumps.filter(x=>x.nick===n).at(-1);if(j)ev.push({ts:j.ts,age:ageOf(j),s:"skok"});
   const hm=states.filter(x=>x.nick===n&&x.hill).at(-1);
   const e=ev.sort((a,b)=>b.ts-a.ts)[0];
-  if(!e||t-e.ts>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&t-h.ts<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
+  if(!e||e.age>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&ageOf(h)<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
   let L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
   if(e.s==="menu")L=e.x?.scr==="glowne"?"w menu głównym gry (żaden konkurs nie jest włączony)":"w menu · "+menuWhere(n);
-  if(e.s==="lot"&&t-e.ts>90)return null;return L?{s:e.s,txt:L,ts:e.ts,x:e.x}:null}
+  if(e.s==="lot"&&e.age>90)return null;return L?{s:e.s,txt:L,ts:e.ts,x:e.x}:null}
 // w menu: przed jakim konkursem jest gracz (numer w sezonie, skocznia, faza)
 function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.list?.find(x=>x.id===v.id);const P=c&&c.p[n];
   // skocznia z ekranu "Następne zawody" (program wysyła ją, gdy ten ekran jest otwarty), nowsza niż ostatni skok gracza
@@ -834,9 +834,11 @@ function hillName(h){if(h&&/[a-ząćęłńóśźż]{3,}/i.test(h.replace(/HS\s?\
   for(const c of [...ctrl.filter(c=>c.t==="hill"),...states.filter(c=>c.hill)])if(hk(c.hill)===k&&/[a-ząćęłńóśźż]{3,}/i.test(c.hill.replace(/HS\s?\d+/i,"")))n=cleanHill(c.hill);return n||h||"Skocznia"}
 function hillData(hill){const k=hk(hill);let h=null;for(const c of ctrl)if(c.t==="hill"&&hk(c.hill)===k)h=c;return h}
 // skoczek, który właśnie ruszył z belki (start nowszy niż jego ostatni skok)
+// wiek wiadomości liczony od czasu serwera (rt), gdy jest: zegar komputera gracza może się spieszyć
+function ageOf(x){return Date.now()/1000-(x.rt||x.ts)}
 function activeRun(n){const r=runs.filter(x=>x.nick===n).at(-1);if(!r)return null;
   const lastJ=Math.max(0,...jumps.filter(j=>j.nick===n).map(j=>j.ts),...results.filter(x=>x.nick===n).map(x=>x.ts));
-  if(r.ts<=lastJ||Date.now()/1000-r.ts>90)return null;return r}
+  if(r.ts<=lastJ||ageOf(r)>90)return null;return r}
 function runHill(n,r){let h=null;for(const c of ctrl)if(c.t==="hill"&&c.nick===n&&c.ts<=r.ts)h=c;return h}
 // ile metrów potrzeba na "need" punktów za skok
 function distFor(need,H,gatePts,windPts){const base=H.k>=170?120:60;return H.k+(need-base-JUDGES-(gatePts||0)-(windPts||0))/H.mv}
