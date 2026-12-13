@@ -226,7 +226,7 @@ class Nakladka
         bool active = optPill && !inMenu && (DateTime.Now - gameAt).TotalMinutes < 15;
         if (active) { if (!fgTimer.Enabled) fgTimer.Start(); } else fgTimer.Stop();
         var lines = active && GameOnTop() ? PillLines() : new List<KeyValuePair<Color, string>>();
-        string sig = string.Join("¦", lines.Select(l => l.Key.ToArgb() + l.Value).ToArray());
+        string sig = string.Join("¦", lines.Select(l => (l.Key.IsEmpty ? "-" : l.Key.ToArgb().ToString()) + l.Value).ToArray());
         if (sig == pillSig) return;
         pillSig = sig;
         if (lines.Count == 0) { if (pill.Visible) pill.Hide(); return; }
@@ -277,6 +277,8 @@ class Nakladka
                     t.Add(Math.Abs(d) < 0.05 ? "remis" : d > 0 ? "Ty +" + F1(d) : "Ty −" + F1(-d));
                 }
                 res.Add(new KeyValuePair<Color, string>(PillDone, n + " · " + stage + ": " + string.Join(" · ", t.ToArray())));
+                string det = Model.Detail(a.ev);
+                if (det != "") res.Add(new KeyValuePair<Color, string>(Color.Empty, det));
             }
             else if (rp != null && rp.P.done)
                 res.Add(new KeyValuePair<Color, string>(PillWait, n + ": zakończył ten konkurs"));
@@ -289,13 +291,15 @@ class Nakladka
     static Bitmap ComposePill(List<KeyValuePair<Color, string>> lines, float s)
     {
         using (var f = new Font("Segoe UI", 14f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fs = new Font("Segoe UI", 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel))
         using (var measure = new Bitmap(1, 1))
         using (var mg = Graphics.FromImage(measure))
         {
             mg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             float padX = 12 * s, padY = 5 * s, dot = 9 * s, lh = f.Height + 2 * s;
-            float w = lines.Max(l => mg.MeasureString(l.Value, f).Width);
-            int W = (int)Math.Ceiling(w + 2 * padX + dot + 8 * s), H = (int)Math.Ceiling(lines.Count * lh + 2 * padY);
+            float w = lines.Max(l => mg.MeasureString(l.Value, l.Key.IsEmpty ? fs : f).Width);
+            float lhs = fs.Height + 1 * s;
+            int W = (int)Math.Ceiling(w + 2 * padX + dot + 8 * s), H = (int)Math.Ceiling(lines.Sum(l => l.Key.IsEmpty ? lhs : lh) + 2 * padY);
             var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             using (var bg = new SolidBrush(Color.FromArgb(205, 14, 28, 70)))
@@ -307,6 +311,11 @@ class Nakladka
                 float y = padY;
                 foreach (var l in lines)
                 {
+                    if (l.Key.IsEmpty)
+                    {
+                        using (var dim = new SolidBrush(Color.FromArgb(215, 225, 235, 255))) g.DrawString(l.Value, fs, dim, padX + dot + 6 * s, y - 1 * s);
+                        y += lhs; continue;
+                    }
                     using (var db = new SolidBrush(l.Key)) g.FillEllipse(db, padX, y + (lh - dot) / 2, dot, dot);
                     g.DrawString(l.Value, f, white, padX + dot + 6 * s, y);
                     y += lh;
@@ -436,7 +445,10 @@ class Nakladka
             string plc = a != null && a.place.HasValue ? a.place.Value + ". w grze" : "";
             string diff = "";
             if (p != lead && l >= 0 && l == lvl(lead)) diff = "−" + F1(score(lead) - score(p));
-            rows.Add(new[] { (same && l >= 0 ? rank + "." : "–"), p.nick + (p.nick == me ? " (Ty)" : ""), pts, stage, plc, diff });
+            string det = a != null ? Model.Detail(a.ev) : "";
+            string dist = a != null && a.d.HasValue ? a.d.Value.ToString("0.0#", Inv) + " m" : "";
+            rows.Add(new[] { (same && l >= 0 ? rank + "." : "–"), p.nick + (p.nick == me ? " (Ty)" : ""), dist, pts, stage, plc, diff });
+            if (det != "") rows.Add(new[] { det });
         }
         return new Block { accent = Color.FromArgb(90, 150, 255), label = label, rows = rows, sub = "" };
     }
@@ -460,8 +472,10 @@ class Nakladka
             }
         }
         toastSub = string.Join(" · ", sub.ToArray());
+        string det = Model.Detail(e);
+        if (det != "") toastSub += "\n" + det;
         toastUntil = DateTime.Now.AddSeconds(7);
-        Log("Nakładka: skok rywala - " + toastBig + (toastSub != "" ? " (" + toastSub + ")" : ""), true);
+        Log("Nakładka: skok rywala - " + toastBig + (toastSub != "" ? " (" + toastSub.Replace("\n", " · ") + ")" : ""), true);
     }
 
     static string Stage(int s) { return s == 0 ? "kwalifikacje" : s + ". seria"; }
@@ -492,7 +506,7 @@ class Nakladka
         {
             mg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             float pad = 14 * s, gap = 8 * s, bar = 6 * s;
-            int[] colW = new int[6];
+            int[] colW = new int[7];
             var heights = new List<float>(); float width = 300 * s;
             foreach (var b in blocks)
             {
@@ -503,12 +517,15 @@ class Nakladka
                 if (b.rows != null)
                 {
                     foreach (var r in b.rows)
-                        for (int i = 0; i < r.Length; i++)
-                            colW[i] = Math.Max(colW[i], (int)mg.MeasureString(r[i], i < 3 ? fRow : fRowS).Width + (int)(10 * s));
+                        if (r.Length > 1)
+                            for (int i = 0; i < r.Length; i++)
+                                colW[i] = Math.Max(colW[i], (int)mg.MeasureString(r[i], i < 4 ? fRow : fRowS).Width + (int)(10 * s));
                     w = Math.Max(w, colW.Sum());
-                    h += b.rows.Count * (fRow.Height + 4 * s);
+                    foreach (var r in b.rows)
+                        if (r.Length == 1) { w = Math.Max(w, colW[0] + mg.MeasureString(r[0], fRowS).Width); h += fRowS.Height + 4 * s; }
+                        else h += fRow.Height + 4 * s;
                 }
-                if (!string.IsNullOrEmpty(b.sub)) { w = Math.Max(w, mg.MeasureString(b.sub, fSub).Width); h += fSub.Height + 2 * s; }
+                if (!string.IsNullOrEmpty(b.sub)) { foreach (var ln in b.sub.Split('\n')) { w = Math.Max(w, mg.MeasureString(ln, fSub).Width); h += fSub.Height; } h += 2 * s; }
                 h += pad - 2 * s;
                 heights.Add(h); width = Math.Max(width, w + 2 * pad + bar);
             }
@@ -535,16 +552,18 @@ class Nakladka
                     if (b.rows != null)
                         foreach (var r in b.rows)
                         {
+                            // wiersz z jednym polem = szczegoly skoku pod nazwiskiem (belka, wiatr)
+                            if (r.Length == 1) { g.DrawString(r[0], fRowS, dim, x0 + colW[0], yy - 2 * s); yy += fRowS.Height + 4 * s; continue; }
                             float x = x0;
                             for (int i = 0; i < r.Length; i++)
                             {
-                                bool strong = i < 3;
+                                bool strong = i < 4;
                                 g.DrawString(r[i], strong ? fRow : fRowS, strong ? white : dim, x, yy + (strong ? 0 : 2 * s));
                                 x += colW[i];
                             }
                             yy += fRow.Height + 4 * s;
                         }
-                    if (!string.IsNullOrEmpty(b.sub)) g.DrawString(b.sub, fSub, dim, x0, yy);
+                    if (!string.IsNullOrEmpty(b.sub)) foreach (var ln in b.sub.Split('\n')) { g.DrawString(ln, fSub, dim, x0, yy); yy += fSub.Height; }
                     y += h + gap;
                 }
             }
@@ -697,6 +716,7 @@ class Ev
 {
     public string uid, nick, hill, kind, file; public bool res, fin, fall; public double ts, dist;
     public double[] d; public double? total; public int? place, series;
+    public int? gate, gateStart, gateJury; public double? gatePts, windPts, windMs; public string windDir;
 }
 class Seg { public double? total, d; public int? place; public Ev ev; }
 class Analysis { public Seg qual; public Dictionary<int, Seg> s = new Dictionary<int, Seg>(); public int max; public double? total; public bool done; }
@@ -714,6 +734,7 @@ class Model
     readonly HashSet<string> uids = new HashSet<string>();
     readonly List<Ev> evs = new List<Ev>();
     readonly List<Dictionary<string, object>> hills = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> runs = new List<Dictionary<string, object>>();
     readonly List<Dictionary<string, object>> ctrl = new List<Dictionary<string, object>>();
     readonly Dictionary<string, KeyValuePair<double, bool>> helloQ = new Dictionary<string, KeyValuePair<double, bool>>();
     const int AdvQ = 50;
@@ -780,6 +801,12 @@ class Model
             if (e.d.Length == 0) return null;
             e.dist = e.d[e.d.Length - 1];
             var pl = N(d, "place"); if (pl.HasValue) e.place = (int)pl.Value;
+            Func<string, int?> I = k => { var x = N(d, k); return x.HasValue ? (int?)(int)x.Value : null; };
+            e.gate = I("gate"); e.gateStart = I("gate_start"); e.gateJury = I("gate_jury");
+            e.gatePts = N(d, "gate_pts"); e.windPts = N(d, "wind_pts");
+            // wiatr w m/s i kierunek: ze startu (wiadomosc "run") tego samego skoku
+            var run = runs.LastOrDefault(r => S(r, "nick") == nick && (N(r, "ts") ?? 0) <= ts + 5 && ts - (N(r, "ts") ?? 0) <= 150);
+            if (run != null) { e.windMs = N(run, "wind_ms"); e.windDir = S(run, "wind_dir"); if (!e.gateJury.HasValue) { var gj = N(run, "gate_jury"); if (gj.HasValue) e.gateJury = (int)gj.Value; } }
             // ten sam skok wyslany dwa razy: zostaje pierwszy
             foreach (var x in evs)
                 if (!x.res && x.nick == nick && Math.Abs(x.ts - ts) <= 300 && x.d.Length == e.d.Length && x.d.Zip(e.d, (a, b) => Near(a, b)).All(z => z)
@@ -797,6 +824,13 @@ class Model
             Insert(e); return e;
         }
         if (t == "hill") { hills.Add(d); return null; }
+        if (t == "run")
+        {
+            runs.Add(d);
+            // start doszedl po skoku (kolejnosc z serwera): dopisujemy wiatr do skoku
+            foreach (var j in evs) if (!j.res && j.nick == nick && !j.windMs.HasValue && j.ts + 5 >= ts && j.ts - ts <= 150) { j.windMs = N(d, "wind_ms"); j.windDir = S(d, "wind_dir"); }
+            return null;
+        }
         if (t == "hello")
         {
             object q; if (d.TryGetValue("q", out q) && q is bool)
@@ -1031,6 +1065,37 @@ class Model
         if (v != 0 && H.tail.HasValue) o.tail = one(H.tail.Value * v);
         if (v != 0 && H.head.HasValue) o.head = one(-H.head.Value * v);
         return o;
+    }
+
+    // "belka 11 (trener −1, z 12) +3.2 pkt · wiatr 1.2 m/s pod narty −4.1 pkt" (jak na tablicy: trener = zmiana w trakcie
+    // odliczania tego skoku, jury = inna belka startowa niz u poprzedniego skoczka)
+    public static string Detail(Ev e)
+    {
+        if (e == null) return "";
+        var inv = CultureInfo.InvariantCulture;
+        Func<double, string> sg = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.Abs(x).ToString("0.0", inv);
+        var parts = new List<string>();
+        if (e.gate.HasValue)
+        {
+            var tags = new List<string>();
+            if (e.gateJury.HasValue && e.gateStart.HasValue && e.gateJury != e.gateStart) tags.Add("jury: z " + e.gateJury.Value);
+            if (e.gateStart.HasValue && e.gate < e.gateStart) tags.Add("trener −" + (e.gateStart.Value - e.gate.Value) + ", z " + e.gateStart.Value);
+            string g = "belka " + e.gate.Value + (tags.Count > 0 ? " (" + string.Join(", ", tags.ToArray()) + ")" : "");
+            if (e.gatePts.HasValue && Math.Abs(e.gatePts.Value) >= 0.05) g += " " + sg(e.gatePts.Value) + " pkt";
+            else if (e.gateStart.HasValue && e.gate < e.gateStart) g += " 0 pkt (bez 95% HS)";
+            parts.Add(g);
+        }
+        string dir = e.windDir == "head" ? "pod narty" : e.windDir == "tail" ? "w plecy" : null;
+        if (dir == null && e.windPts.HasValue && Math.Abs(e.windPts.Value) >= 0.05) dir = e.windPts.Value < 0 ? "pod narty" : "w plecy";
+        if (e.windMs.HasValue || e.windPts.HasValue)
+        {
+            string w = "wiatr";
+            if (e.windMs.HasValue) w += " " + e.windMs.Value.ToString("0.0", inv) + " m/s";
+            if (dir != null) w += " " + dir;
+            if (e.windPts.HasValue) w += " " + sg(e.windPts.Value) + " pkt";
+            parts.Add(w);
+        }
+        return string.Join(" · ", parts.ToArray());
     }
 
     // ktora czesc konkursu to byl ten skok (do komunikatu po skoku rywala)
