@@ -1,7 +1,7 @@
 {
-  "wersja": "13.12.2026-4",
+  "wersja": "13.12.2026-5",
   "opis": [
-    "Admin może przy instalacji wkleić swój stary link tablicy: pokój i klucz zostają, stary link działa dalej."
+    "Starter podmienia się na nowy, zanim pokaże okienko pierwszego uruchomienia."
   ],
   "admin": "Dawid",
   "haslo_admina_sha256": "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d",

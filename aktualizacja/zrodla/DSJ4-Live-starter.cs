@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-4";
+    const string StarterVer = "13.12.2026-5";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
     const string DefaultPassHash = "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d";
@@ -115,6 +115,13 @@ static class Starter
             }
         }
 
+        // najpierw nowy starter (zanim cokolwiek zapyta), potem reszta plikow
+        if (manifest != null && tree != null && !afterSelf)
+        {
+            try { if (Update(manifest, tree, commit, "", false, args, true) == 2) return 0; }
+            catch (Exception e) { Line(" Nie udalo sie podmienic startera: " + Short(e), ConsoleColor.Yellow); }
+        }
+
         string admin = Str(manifest, "admin", DefaultAdmin);
         string passHash = Str(manifest, "haslo_admina_sha256", DefaultPassHash);
 
@@ -192,7 +199,7 @@ static class Starter
     }
 
     // ------------------------------------------------------------------ aktualizacja
-    static int Update(Dictionary<string, object> manifest, Dictionary<string, string> tree, string commit, string role, bool afterSelf, string[] args)
+    static int Update(Dictionary<string, object> manifest, Dictionary<string, string> tree, string commit, string role, bool afterSelf, string[] args, bool exeOnly = false)
     {
         var files = manifest.ContainsKey("pliki") ? manifest["pliki"] as object[] : null;
         if (files == null) return 0;
@@ -216,6 +223,7 @@ static class Starter
             f["_local"] = local;
             if (isExe) { if (!afterSelf) exeEntry = f; } else todo.Add(f);
         }
+        if (exeOnly) { if (exeEntry == null) return 0; todo.Clear(); }
         if (exeEntry == null && todo.Count == 0)
         {
             Line(" Masz najnowsza wersje (" + Str(manifest, "wersja", "?") + ").", ConsoleColor.Green);
