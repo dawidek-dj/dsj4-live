@@ -17,7 +17,7 @@ Unicode true
 !define EXE "Deluxe Ski Jump 4 - Live.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DSJ4Live"
 !ifndef VER
-  !define VER "13.12.2026-12"
+  !define VER "13.12.2026-13"
 !endif
 
 Name "${APP}"

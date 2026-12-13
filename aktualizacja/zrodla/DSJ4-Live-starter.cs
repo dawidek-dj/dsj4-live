@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-12";
+    const string StarterVer = "13.12.2026-13";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -126,7 +126,7 @@ static class Starter
         Application.EnableVisualStyles();
         Icon ico = null; try { ico = Icon.ExtractAssociatedIcon(InstalledExe ?? ExePath); } catch { }
         Gui = new OknoGlowne(AppName, StarterVer, ico);
-        Gui.OpenSettings = () => SettingsWindow();
+        Gui.FillSettings = (panel) => BuildSettings(panel, true);
         Gui.Restart = () => { Gui.StopPs(); try { Process.Start(new ProcessStartInfo(InstalledExe ?? ExePath, "--bez-aktualizacji") { UseShellExecute = false }); } catch { } Gui.Close(); };
         Gui.Shown += (s2, e2) =>
         {
@@ -583,13 +583,28 @@ static class Starter
             MessageBox.Show("Najpierw uruchom program " + AppName + " i dokończ pierwsze uruchomienie.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
-        var cfg = ReadJson(cfgPath);
-        var inst = ReadJson(Path.Combine(Dir, "program", "instalacja.json"));
-        bool isAdmin = Str(inst, "rola", "") == "admin";
-
         var f = new Form { Text = AppName + " – ustawienia", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 9.5f), ClientSize = new Size(560, 570) };
         try { f.Icon = Icon.ExtractAssociatedIcon(InstalledExe ?? ExePath); } catch { }
+        BuildSettings(f, false);
+        f.ShowDialog();
+        return 0;
+    }
+
+    // wspolny formularz ustawien: okno Setup (embedded=false) i zakladka "Ustawienia" w oknie programu (embedded=true).
+    // Oba czytaja i zapisuja ten sam plik program\ustawienia.json, wiec nic nie trzeba synchronizowac.
+    static void BuildSettings(Control f, bool embedded)
+    {
+        string cfgPath = Path.Combine(Dir, "program", "ustawienia.json");
+        if (!File.Exists(cfgPath))
+        {
+            f.Controls.Add(new Label { Text = "Ustawienia pojawią się tu po pierwszym uruchomieniu programu.", Left = 16, Top = 16, Width = 500, Height = 40, ForeColor = Color.DimGray });
+            return;
+        }
+        var cfg = ReadJson(cfgPath);
+        var inst = ReadJson(Path.Combine(Dir, "program", "instalacja.json"));
+        bool isAdmin = Str(inst, "rola", "") == "admin";
+        Func<IWin32Window> owner = () => f.FindForm();
         int y = 14;
         Func<string, TextBox> row = (label) =>
         {
@@ -605,7 +620,7 @@ static class Starter
         var tComps = row("Konkursów w sezonie:"); tComps.Text = Str(cfg, "konkursy_ps", "");
         var tStats = row("Folder Stats gry:"); tStats.Text = Str(cfg, "folder_stats", ""); tStats.Width = 230;
         var bStats = new Button { Text = "Wybierz…", Left = 455, Top = tStats.Top - 1, Width = 85, Height = 26 };
-        bStats.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = tStats.Text }) if (d.ShowDialog(f) == DialogResult.OK) tStats.Text = d.SelectedPath; };
+        bStats.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = tStats.Text }) if (d.ShowDialog(owner()) == DialogResult.OK) tStats.Text = d.SelectedPath; };
         f.Controls.Add(bStats);
         var tToken = row("Token serwera (opcjonalnie):"); tToken.Text = Str(cfg, "token", "");
         Func<string, string, bool, CheckBox> chk = (key, label, def) =>
@@ -633,32 +648,43 @@ static class Starter
             return BoardBase(cfg) + "?pokoj=" + Uri.EscapeDataString(CleanRoom(tRoom.Text)) + "&widz=1" + (tok != "" ? "&token=" + Uri.EscapeDataString(tok) : "");
         };
         var bMy = new Button { Text = "Kopiuj mój link do tablicy", Left = 16, Top = y, Width = 255, Height = 30 };
-        bMy.Click += (s, e) => { try { Clipboard.SetText(myLink()); MessageBox.Show(f, "Skopiowano. To Twój prywatny link, nie wysyłaj go nikomu.", AppName); } catch { } };
+        bMy.Click += (s, e) => { try { Clipboard.SetText(myLink()); MessageBox.Show(owner(), "Skopiowano. To Twój prywatny link, nie wysyłaj go nikomu.", AppName); } catch { } };
         f.Controls.Add(bMy);
         var bFr = new Button { Text = "Kopiuj link dla kolegi", Left = 285, Top = y, Width = 255, Height = 30 };
-        bFr.Click += (s, e) => { try { Clipboard.SetText(friendLink()); MessageBox.Show(f, "Skopiowano link dla kolegi (bez Twojego klucza).", AppName); } catch { } };
+        bFr.Click += (s, e) => { try { Clipboard.SetText(friendLink()); MessageBox.Show(owner(), "Skopiowano link dla kolegi (bez Twojego klucza).", AppName); } catch { } };
         f.Controls.Add(bFr);
         y += 40;
         f.Controls.Add(new Label { Left = 16, Top = y, Width = 525, Height = 66, ForeColor = Color.DimGray,
-            Text = "Zmiany zadziałają po ponownym uruchomieniu programu. Nazwę i pokój zmieniajcie najlepiej między sezonami: wyniki są zapisane pod nazwą gracza, a pokój musi być ten sam u obu graczy." });
-        var ok = new Button { Text = "Zapisz", Left = 350, Top = f.ClientSize.Height - 46, Width = 90, Height = 32 };
-        var cancel = new Button { Text = "Anuluj", Left = 450, Top = f.ClientSize.Height - 46, Width = 90, Height = 32, DialogResult = DialogResult.Cancel };
-        f.Controls.Add(ok); f.Controls.Add(cancel); f.AcceptButton = ok; f.CancelButton = cancel;
+            Text = (embedded ? "Po zapisaniu program sam uruchomi się ponownie. " : "Zmiany zadziałają po ponownym uruchomieniu programu. ") + "Nazwę i pokój zmieniajcie najlepiej między sezonami: wyniki są zapisane pod nazwą gracza, a pokój musi być ten sam u obu graczy." });
+        Button ok;
+        if (embedded)
+        {
+            ok = new Button { Text = "Zapisz i uruchom ponownie", Left = 330, Top = y + 72, Width = 210, Height = 32 };
+            f.Controls.Add(ok);
+            f.Controls.Add(new Label { Left = 16, Top = y + 112, Width = 10, Height = 10 }); // margines przy przewijaniu
+        }
+        else
+        {
+            var form = (Form)f;
+            ok = new Button { Text = "Zapisz", Left = 350, Top = f.ClientSize.Height - 46, Width = 90, Height = 32 };
+            var cancel = new Button { Text = "Anuluj", Left = 450, Top = f.ClientSize.Height - 46, Width = 90, Height = 32, DialogResult = DialogResult.Cancel };
+            f.Controls.Add(ok); f.Controls.Add(cancel); form.AcceptButton = ok; form.CancelButton = cancel;
+        }
 
         ok.Click += (s, e) =>
         {
             string nick = tNick.Text.Trim(), room = CleanRoom(tRoom.Text);
             int comps, fps;
-            if (nick == "") { MessageBox.Show(f, "Wpisz swoją nazwę na tablicy.", AppName); return; }
-            if (room == "") { MessageBox.Show(f, "Wpisz kod pokoju albo wklej link.", AppName); return; }
-            if (!int.TryParse(tComps.Text.Trim(), out comps) || comps < 0 || comps > 500) { MessageBox.Show(f, "Liczba konkursów w sezonie musi być liczbą, np. 25.", AppName); return; }
-            if (!int.TryParse(tFps.Text.Trim(), out fps) || fps < 4 || fps > 20) { MessageBox.Show(f, "Klatek na sekundę: liczba od 4 do 20.", AppName); return; }
+            if (nick == "") { MessageBox.Show(owner(), "Wpisz swoją nazwę na tablicy.", AppName); return; }
+            if (room == "") { MessageBox.Show(owner(), "Wpisz kod pokoju albo wklej link.", AppName); return; }
+            if (!int.TryParse(tComps.Text.Trim(), out comps) || comps < 0 || comps > 500) { MessageBox.Show(owner(), "Liczba konkursów w sezonie musi być liczbą, np. 25.", AppName); return; }
+            if (!int.TryParse(tFps.Text.Trim(), out fps) || fps < 4 || fps > 20) { MessageBox.Show(owner(), "Klatek na sekundę: liczba od 4 do 20.", AppName); return; }
             string linkTok = LinkParam(tRoom.Text, "token");
             if (!string.IsNullOrEmpty(linkTok) && tToken.Text.Trim() == "") tToken.Text = linkTok;
             var warn = new List<string>();
             if (nick != Str(cfg, "nick", "")) warn.Add("Zmieniasz nazwę na tablicy: wcześniejsze wyniki zostaną pod starą nazwą.");
             if (room != Str(cfg, "pokoj", "")) warn.Add("Zmieniasz pokój: drugi gracz musi mieć ten sam pokój, a Twój link do tablicy się zmieni.");
-            if (warn.Count > 0 && MessageBox.Show(f, string.Join("\n\n", warn.ToArray()) + "\n\nZapisać?", AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            if (warn.Count > 0 && MessageBox.Show(owner(), string.Join("\n\n", warn.ToArray()) + "\n\nZapisać?", AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             cfg["nick"] = nick;
             cfg["skoczek"] = tJumper.Text.Trim();
             cfg["pokoj"] = room;
@@ -672,12 +698,17 @@ static class Starter
             cfg["powtorka_kl_s"] = fps;
             if (isAdmin) cfg["admin"] = nick;
             try { WriteText(cfgPath, Json.Serialize(cfg)); }
-            catch (Exception ex) { MessageBox.Show(f, "Nie udało się zapisać: " + ex.Message, AppName); return; }
-            MessageBox.Show(f, "Zapisano. Uruchom program ponownie, żeby zmiany zadziałały.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            f.DialogResult = DialogResult.OK;
+            catch (Exception ex) { MessageBox.Show(owner(), "Nie udało się zapisać: " + ex.Message, AppName); return; }
+            if (embedded && Gui != null && Gui.Restart != null)
+            {
+                MessageBox.Show(owner(), "Zapisano. Program uruchomi się teraz ponownie z nowymi ustawieniami.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Gui.Restart();
+                return;
+            }
+            bool running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(InstalledExe ?? ExePath)).Length > (embedded ? 0 : 1);
+            MessageBox.Show(owner(), running ? "Zapisano. W oknie programu kliknij „Uruchom ponownie”, żeby zmiany zadziałały." : "Zapisano. Zmiany zadziałają przy następnym uruchomieniu programu.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (!embedded) ((Form)f).DialogResult = DialogResult.OK;
         };
-        f.ShowDialog();
-        return 0;
     }
 
     // program w tle nie moze o nic pytac: przed startem musza byc nazwa, skoczek, liczba konkursow i folder Stats

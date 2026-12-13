@@ -1,6 +1,7 @@
 {
-  "wersja": "13.12.2026-12",
+  "wersja": "13.12.2026-13",
   "opis": [
+    "Nowa zakładka „Ustawienia” w oknie programu (ten sam plik co Deluxe Ski Jump 4 - Live - Setup). Po zapisaniu program sam uruchamia się ponownie.",
     "Nowe okno programu zamiast czarnej konsoli: stan gry, ostatni skok, przyciski do tablicy, dziennik w osobnej zakładce.",
     "Poprawka: po instalacji program bierze rolę, nazwę, skoczka i liczbę konkursów z instalatora."
   ],
