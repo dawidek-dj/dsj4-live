@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-3";
+    const string StarterVer = "13.12.2026-4";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
     const string DefaultPassHash = "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d";
@@ -126,7 +126,7 @@ static class Starter
         if (!File.Exists(cfgPath)) MigrateOldInstall();
         if (role != "admin" && role != "gracz")
         {
-            string room = null, token = null;
+            string room = null, token = null, key = null;
             bool needRoom = !File.Exists(cfgPath);
             if (needRoom && manifest == null)
             {
@@ -137,6 +137,7 @@ static class Starter
             if (needRoom)
             {
                 token = LinkParam(room, "token");
+                if (role == "admin") key = CleanRoom(LinkParam(room, "k") ?? "");   // stary link admina: ten sam klucz, stary link dziala dalej
                 room = CleanRoom(room);
                 if (room == "" && role == "admin") { room = NewRoom(); Line(" Utworzono nowy pokoj: " + room, ConsoleColor.Green); }
             }
@@ -146,6 +147,7 @@ static class Starter
                 var cfg = new Dictionary<string, object>();
                 cfg["pokoj"] = room; cfg["serwer"] = "https://ntfy.sh"; cfg["nick"] = ""; cfg["skoczek"] = "";
                 cfg["folder_stats"] = ""; cfg["admin"] = role == "admin" ? "" : admin; cfg["token"] = token ?? "";
+                if (!string.IsNullOrEmpty(key)) cfg["klucz"] = key;
                 WriteText(cfgPath, Json.Serialize(cfg));
             }
             inst["rola"] = role;
@@ -492,7 +494,7 @@ static class Starter
         var lPass = new Label { Text = "Hasło admina:", Left = 44, Top = 125, AutoSize = true, Enabled = false };
         var tPass = new TextBox { Left = 150, Top = 122, Width = 260, UseSystemPasswordChar = true, Enabled = false };
         const string roomPlayer = "Link od admina (admin widzi go w oknie swojego programu):";
-        const string roomAdmin = "Masz już pokój? Wklej link tablicy (puste = nowy pokój):";
+        const string roomAdmin = "Masz już pokój? Wklej swój stary link tablicy (puste = nowy):";
         var lRoom = new Label { Text = roomPlayer, Left = 20, Top = 170, AutoSize = true, Visible = needRoom };
         var tRoom = new TextBox { Left = 24, Top = 195, Width = 386, Visible = needRoom };
         var info = new Label { Left = 20, Top = needRoom ? 232 : 160, Width = 400, Height = 40, ForeColor = Color.DimGray,
