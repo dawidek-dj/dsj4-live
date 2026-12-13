@@ -306,7 +306,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="12.12.2026-24";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="12.12.2026-25";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -465,12 +465,14 @@ function nowState(n){const t=Date.now()/1000;const ev=[];
   const e=ev.sort((a,b)=>b.ts-a.ts)[0];
   if(!e||t-e.ts>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&t-h.ts<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
   let L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
-  if(e.s==="menu")L="w menu · "+menuWhere(n);
+  if(e.s==="menu")L=e.x?.scr==="glowne"?"w menu głównym gry (żaden konkurs nie jest włączony)":"w menu · "+menuWhere(n);
   if(e.s==="lot"&&t-e.ts>90)return null;return L?{s:e.s,txt:L,ts:e.ts,x:e.x}:null}
 // w menu: przed jakim konkursem jest gracz (numer w sezonie, skocznia, faza)
 function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.list?.find(x=>x.id===v.id);const P=c&&c.p[n];
   // skocznia z ekranu "Następne zawody" (program wysyła ją, gdy ten ekran jest otwarty), nowsza niż ostatni skok gracza
-  const after=v?v.t1:0;const hm=states.filter(x=>x.nick===n&&x.hill&&x.ts>after).at(-1)||ctrl.filter(x=>x.t==="hill"&&x.nick===n&&x.ts>after).at(-1);
+  // starsze dane się nie liczą: sprzed wyczyszczenia tablicy, sprzed czyszczenia sezonu i sprzed wyjścia do menu głównego gry
+  const mainAt=Math.max(0,...states.filter(x=>x.nick===n&&x.scr==="glowne").map(x=>x.ts));
+  const after=Math.max(v?v.t1:0,resetAt||0,mainAt,...ctrl.filter(x=>x.t==="cut").map(x=>x.ts));const hm=states.filter(x=>x.nick===n&&x.hill&&x.ts>after).at(-1)||ctrl.filter(x=>x.t==="hill"&&x.nick===n&&x.ts>after).at(-1);
   const moved=hm&&(hk(cleanHill(hm.hill))!==hk(c?.hill)||P?.max>=2);   // ekran "Następne zawody" z inną skocznią = już po tym konkursie
   if(P&&!P.done&&!c.prov&&P.max<2&&!moved){const nx=nextStep(c,n);return `w trakcie ${where2(c)} ${hillName(c.hill)}${nx?` · następnie: ${nx}`:""}`}
   const N=wcN();let se=c?c.season:1,sn=c?c.sn+1:1;if(c&&(seasonBreaks().has(c.id)||(N&&c.sn>=N))){se++;sn=1}
@@ -482,21 +484,25 @@ function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.
 // belka i wiatr dla paska na żywo: "BELKA 16 (TRENER −1, Z 17) · WIATR 2.4 M/S W PLECY"
 function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:(x.gate_change<0?-x.gate_change:0);
   const st=c?(x.gate_start!=null&&x.gate<x.gate_start?x.gate_start:x.gate+c):null;
-  return `BELKA ${x.gate??"?"}${c?` (TRENER −${c}${st!=null?`, Z ${st}`:""})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":""}`:""}`}
+  return `BELKA ${x.gate??"?"}${c?` (TRENER −${c}${st!=null?`, Z ${st}`:""})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":" (KIERUNEK PO LĄDOWANIU)"}`:""}`}
 function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done)return "";
   const onBar=nowState(n)?.s==="belka"&&(D.visits[n]||[]).at(-1)===C.v[n];
   if(!(ar&&C.v[n]?.runs.includes(ar))&&!onBar)return "";return runPhase(C,n).replace(/[()]/g,"").trim()}
 function phaseOf(C,n){const P=C.p[n];if(!P)return "";const l=livePhase(C,n);if(l)return l;return P.max?P.max+". seria":P.qual?"kwalifikacje":""}
 // awans: do konkursu (top 50 kwalifikacji) i do 2. serii (top 30 po 1. serii)
 const ADV_Q=50,ADV_2=30;
+// nota 0.0 (dyskwalifikacja albo skok bez noty): miejsce "po lądowaniu" nic nie znaczy, awansu nie zakładamy
+const zeroNote=a=>!!a&&a.place==null&&a.total!=null&&a.total<=0.05;
 function advInfo(P){const out=[];if(!P)return out;
   const q=P.qual;if(q){const pl=q.place??q.lplace,w=pl?` (${pl}. w kwalifikacjach${q.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
     const w2=pl?` (${pl}. w kwalifikacjach)`:"";
     if(P.max>=1)out.push(["ok","AWANS DO KONKURSU"+w2]);
     else if(P.dnq)out.push(["no","BRAK AWANSU DO KONKURSU"+w2]);
+    else if(zeroNote(q))out.push(["no","NOTA 0.0: RACZEJ BEZ AWANSU (końcowe miejsce po eksporcie statystyk)"]);
     else if(pl)out.push(pl<=ADV_Q?["ok","AWANS DO KONKURSU"+w]:["no",`POZA ${ADV_Q}. MIEJSCEM`+w])}
   const a=P.s[1];if(a){const pl=a.place??a.lplace,w=pl?` (${pl}. po 1. serii${a.place!=null?"":", na razie: miejsce po lądowaniu"})`:"";
     if(P.max>=2)out.push(["ok","AWANS DO 2. SERII"+(pl?` (${pl}. po 1. serii)`:"")]);
+    else if(P.max===1&&!P.done&&zeroNote(a))out.push(["no","NOTA 0.0: RACZEJ BEZ AWANSU DO 2. SERII"]);
     else if(pl&&pl>ADV_2)out.push(["no",(P.done?"BEZ AWANSU DO 2. SERII":`POZA ${ADV_2}. MIEJSCEM`)+w]);
     else if(pl&&!P.done)out.push(["ok","AWANS DO 2. SERII"+w])}
   return out}
@@ -505,7 +511,9 @@ function nextStep(C,n){const P=C.p[n],v=C.v[n];if(!P)return "";
   if(P.dnq)return "kolejny konkurs (bez awansu z kwalifikacji)";
   if(P.done)return P.max>=2?"":"kolejny konkurs";
   if(P.max>=2)return "koniec konkursu, czekamy na wyniki";
+  if(P.max===1&&zeroNote(P.s[1]))return "raczej koniec konkursu (nota 0.0 w 1. serii)";
   if(P.max===1){const pl=P.s[1].place??P.s[1].lplace;return pl&&pl>ADV_2?"2. seria tylko z awansem (top "+ADV_2+"), czekamy na koniec 1. serii":"2. seria, gdy skończy się 1. seria"}
+  if(P.qual&&zeroNote(P.qual))return "raczej kolejny konkurs (nota 0.0 w kwalifikacjach)";
   if(P.qual){const pl=P.qual.place??P.qual.lplace;return pl&&pl>ADV_Q?"1. seria tylko z awansem (top "+ADV_Q+"), czekamy na koniec kwalifikacji":"1. seria, gdy skończą się kwalifikacje"}
   return v?.qOn===true?"skok w kwalifikacjach":v?.qOn===false?"1. seria":""}
 function runPhase(C,n){const P=C.p[n],v=C.v[n];if(!P||!v)return "";if(P.max)return ` (${P.max+1}. seria)`;
@@ -988,9 +996,9 @@ function adminPanel(nicks){
   const seenKey=new Set();const list=open.filter(r=>{const k=r.nick+"|"+r.comp;if(seenKey.has(k))return false;seenKey.add(k);return true});
   const compName=id=>{const c=D.list.find(x=>x.id===id);return c?`konkurs ${c.n} (${c.hill})`:id};
   const others=nicks.filter(n=>n!==ME);
-  box.innerHTML=`<div class="panel"><h3>Panel admina</h3>${list.length?list.map(r=>`<div class="rowb"><span><b>${esc(r.nick)}</b> prosi o poprawkę: ${esc(compName(r.comp))}</span>
+  box.innerHTML=`<div class="panel"><h3>Panel admina</h3>${optBlock(nicks)}${list.length?list.map(r=>`<div class="rowb"><span><b>${esc(r.nick)}</b> prosi o poprawkę: ${esc(compName(r.comp))}</span>
     <button type="button" class="plain go" data-grant="${esc(r.nick)}|${esc(r.comp)}">Zezwól</button><button type="button" class="plain" data-deny="${esc(r.nick)}|${esc(r.comp)}">Odrzuć</button></div>`).join(""):`<span class="legend">Brak próśb o poprawki. Swoje i cudze wyniki poprawiasz przyciskiem ✎ w tabeli serii.</span>`}
-    ${optBlock(nicks)}${viewerBlock()}
+    ${viewerBlock()}
     ${others.map(n=>`<label class="rowb" style="font-weight:400"><input type="checkbox" data-perm="${esc(n)}" ${permReset(n)?"checked":""} style="width:auto;min-height:0"> Pozwól graczowi <b>${esc(n)}</b> czyścić tablicę</label>`).join("")}
     <div class="rowb"><button type="button" class="plain" id="delcomp">Usuń wybrany konkurs z tablicy</button></div>${seasonBtn()}
     ${clearBlock()}</div>`;
@@ -999,7 +1007,7 @@ function adminPanel(nicks){
 function optAll(){const A=adminName(),o={};for(const c of ctrl)if(c.t==="opt"&&c.nick&&(!A||c.by===A))o[c.nick]=c;return o}
 const optOf=n=>optAll()[n]||null;
 function loadOf(n){const j=jumps.filter(x=>x.nick===n&&x.rep_cpu!=null).at(-1);return j?`ostatni skok: procesor ${Math.round(j.rep_cpu)}% jednego rdzenia, klatka ${f1(j.rep_ms)} ms${j.rep_off?" · program sam wyłączył powtórkę (za duże obciążenie)":""}`:"obciążenie pojawi się po pierwszym skoku z powtórką (program od 12.12.2026-8)"}
-function optBlock(nicks){return `<h3 style="margin-top:6px">Po skoku: powtórka czy zdjęcie</h3>${nicks.map(n=>{const m=optOf(n)?.mode||"rep";
+function optBlock(nicks){if(!nicks.length)return `<span class="legend">Przełącznik „Powtórka / Tylko zdjęcie” pojawi się, gdy gracz włączy program.</span>`;return `<h3 style="margin-top:6px">Po skoku: powtórka czy zdjęcie</h3>${nicks.map(n=>{const m=optOf(n)?.mode||"rep";
   return `<div class="rowb"><b>${esc(n)}</b><div class="seg" style="margin:0"><button type="button" data-opt="${esc(n)}|rep" aria-pressed="${m==="rep"}">Powtórka</button><button type="button" data-opt="${esc(n)}|img" aria-pressed="${m==="img"}">Tylko zdjęcie</button></div></div><span class="legend" style="margin:0">${esc(loadOf(n))}</span>`}).join("")}
   <span class="legend" style="margin:0">Program gracza sprawdza to ustawienie co minutę. „Tylko zdjęcie” = zero dodatkowego obciążenia w trakcie lotu.</span>`}
 // link dla widzów: tablica bez klucza gracza
@@ -1107,7 +1115,7 @@ function sessionPanel(){
   $("session").innerHTML=`<div class="panel"><div class="rowb"><button type="button" class="plain go" id="savefile">Zapisz sesję do pliku</button>
     <button type="button" class="plain" id="loadbtn">Wczytaj sesję z pliku</button></div>
     <span class="legend">Tablica sama robi kopię co 10 minut i tuż przed każdym wyczyszczeniem.${isAdmin()?" Przywrócenie kopii wraca u wszystkich graczy.":""}</span>
-    ${list.map((k,i)=>`<div class="rowb"><span>Kopia z ${t(k.at)} · wyniki: ${k.data.results.length+k.data.jumps.length}</span><button type="button" class="plain" data-snapdl="${i}">Pobierz</button>${isAdmin()?`<button type="button" class="plain" data-snapre="${i}">Przywróć</button>`:""}</div>`).join("")}
+    ${list.map((k,i)=>`<div class="rowb" style="flex-wrap:wrap"><span style="flex:1 1 100%">Kopia z ${t(k.at)} · wyniki: ${k.data.results.length+k.data.jumps.length}</span><button type="button" class="plain" data-snapdl="${i}">Pobierz</button>${isAdmin()?`<button type="button" class="plain" data-snapre="${i}">Przywróć</button>`:""}</div>`).join("")}
     <span class="legend" id="sessmsg"></span></div>`;
 }
 async function sendBundles(items){
