@@ -1,0 +1,900 @@
+// Nakladka na ekran gry: przezroczyste okno zawsze na wierzchu, ktorego nie da sie kliknac (mysz przechodzi do gry).
+// Nic nie wstrzykuje do gry i niczego w niej nie zmienia. Pokazuje:
+//  - na belce i w locie: "DO POBICIA: 187.5 m" (ile trzeba skoczyc, zeby wyprzedzic rywala w tej czesci konkursu),
+//  - po skoku rywala: krotki komunikat z jego wynikiem,
+//  - na belce, po wlasnym skoku i na ekranie wynikow: tabelke "Ty vs rywal" z biezacego konkursu.
+// Dane: te same wiadomosci, ktore dostaje tablica (pokoj ntfy, jedno polaczenie strumieniowe),
+// i stan wlasnego skoczka z programu (linie @@STAN). Liczenie jak na tablicy (index.html: build, analyze, toBeat, needDist).
+// Okno rysuje sie tylko przy zmianie tresci (UpdateLayeredWindow), bez petli i bez timera co klatke.
+// Zrzuty ekranu programu (odczyt cyfr, powtorki) nie widza nakladki: okno warstwowe nie trafia do BitBlt bez CAPTUREBLT,
+// a od Windows 10 2004 okno jest dodatkowo wylaczone z przechwytywania (WDA_EXCLUDEFROMCAPTURE).
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+class Nakladka
+{
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    readonly OknoGlowne gui;
+    readonly string me, server, room, token;
+    readonly bool optBeat, optRival, qMine;
+    readonly string optTable;            // "pelna", "zwinieta", "wylaczona"
+    readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    readonly Model model = new Model();
+    OverlayWindow win;
+    int scrW = 1920, scrH = 1080;
+    float sc = 1f;
+
+    // stan wlasnego skoczka (z programu)
+    Dictionary<string, object> cond; bool condRun; DateTime condAt;
+    DateTime tableUntil = DateTime.MinValue;    // tabelka po wlasnym skoku
+    bool resultsScreen;
+    string toastBig, toastSub; DateTime toastUntil = DateTime.MinValue;
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+    string lastSig = "", lastLogged = "";
+
+    // pomiar obciazenia
+    readonly Stopwatch work = new Stopwatch();     // watek okna: dane, liczenie, rysowanie
+    long netTicks;                                  // watek sieci: czytanie wiadomosci (Stopwatch ticks)
+    int renders; double renderMax, renderSum;
+    DateTime repAt; TimeSpan procAt; long workAt, netAt; int rendersAt;
+    bool off, warnedFs;
+
+    public static void Start(OknoGlowne gui, Dictionary<string, object> cfg)
+    {
+        try { new Nakladka(gui, cfg).Init(); }
+        catch (Exception e) { gui.AddLog(Time() + "  !!  Nakładka nie wystartowała: " + e.Message, Color.FromArgb(255, 190, 90)); }
+    }
+
+    Nakladka(OknoGlowne gui, Dictionary<string, object> cfg)
+    {
+        this.gui = gui;
+        me = Str(cfg, "nick"); server = Str(cfg, "serwer"); if (server == "") server = "https://ntfy.sh";
+        room = Str(cfg, "pokoj"); token = Str(cfg, "token");
+        optBeat = Str(cfg, "nakladka").ToLowerInvariant() != "false";
+        optRival = Str(cfg, "nakladka_rywal").ToLowerInvariant() != "false";
+        optTable = Str(cfg, "nakladka_tabela"); if (optTable != "zwinieta" && optTable != "wylaczona") optTable = "pelna";
+        qMine = Str(cfg, "kwalifikacje").ToLowerInvariant() != "false";
+        model.admin = Str(cfg, "admin"); model.meNick = me; model.meQ = qMine;
+    }
+
+    void Init()
+    {
+        if (me == "" || room == "") return;
+        IntPtr old = DpiOn();
+        try
+        {
+            win = new OverlayWindow();
+            var h = win.Handle;     // okno tworzone jako swiadome DPI: piksele 1:1 z ekranem gry
+            scrW = GetSystemMetrics(0); scrH = GetSystemMetrics(1);
+            try { SetWindowDisplayAffinity(h, 0x11); } catch { }   // WDA_EXCLUDEFROMCAPTURE (Windows 10 2004+)
+        }
+        finally { DpiOff(old); }
+        sc = Math.Max(0.6f, scrH / 1080f);
+        timer.Tick += (s, e) => { timer.Stop(); Refresh(); };
+        gui.Stan = OnLocal;
+        gui.FormClosed += (s, e) => { try { win.Dispose(); } catch { } };
+        repAt = DateTime.Now; procAt = Process.GetCurrentProcess().TotalProcessorTime;
+        var rep = new System.Windows.Forms.Timer { Interval = 5 * 60 * 1000 };
+        rep.Tick += (s, e) => Report(false);
+        rep.Start();
+        var th = new Thread(NetLoop) { IsBackground = true, Name = "nakladka-ntfy", Priority = ThreadPriority.BelowNormal };
+        th.Start();
+        var parts = new List<string>();
+        if (optBeat) parts.Add("„do pobicia” na belce i w locie");
+        if (optRival) parts.Add("komunikat po skoku rywala");
+        if (optTable != "wylaczona") parts.Add("tabelka z rywalem (" + (optTable == "pelna" ? "pełna" : "zwinięta") + ")");
+        Log("Nakładka na ekran gry włączona: " + string.Join(", ", parts.ToArray()) + ". Obciążenie wypiszę tu co 5 minut gry.", true);
+    }
+
+    // ------------------------------------------------------------------ dane z pokoju (watek w tle)
+    void NetLoop()
+    {
+        string since = "all"; int fails = 0;
+        while (!off && !gui.IsDisposed)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(server.TrimEnd('/') + "/" + Uri.EscapeDataString(room) + "/json?since=" + since);
+                if (token != "") req.Headers["Authorization"] = "Bearer " + token;
+                req.Timeout = 20000; req.ReadWriteTimeout = 150000; req.UserAgent = "DSJ4-Live";
+                using (var resp = req.GetResponse())
+                using (var rd = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    fails = 0; string line;
+                    while ((line = rd.ReadLine()) != null)
+                    {
+                        long t0 = Stopwatch.GetTimestamp();
+                        var d = Parse(line, ref since);
+                        Interlocked.Add(ref netTicks, Stopwatch.GetTimestamp() - t0);
+                        if (d == null) continue;
+                        try { gui.BeginInvoke((Action)(() => OnRemote(d))); } catch { return; }
+                    }
+                }
+            }
+            catch { }
+            fails++;
+            Thread.Sleep(Math.Min(60000, 3000 * fails));
+        }
+    }
+
+    Dictionary<string, object> Parse(string line, ref string since)
+    {
+        if (line.IndexOf("\"message\"", StringComparison.Ordinal) < 0) return null;
+        Dictionary<string, object> o;
+        try { o = json.DeserializeObject(line) as Dictionary<string, object>; } catch { return null; }
+        if (o == null || Str(o, "event") != "message") return null;
+        if (Str(o, "id") != "") since = Str(o, "id");
+        if (Str(o, "title").StartsWith("dsj4img")) return null;
+        Dictionary<string, object> m;
+        try { m = json.DeserializeObject(Str(o, "message")) as Dictionary<string, object>; } catch { return null; }
+        if (m == null) return null;
+        double tm = Num(o, "time") ?? 0;
+        m["_live"] = tm > 0 && tm >= UnixNow() - 90;
+        return m;
+    }
+
+    void OnRemote(Dictionary<string, object> d)
+    {
+        if (off) return;
+        work.Start();
+        try
+        {
+            bool live = d.ContainsKey("_live") && (bool)d["_live"];
+            var ev = model.Add(d);
+            if (!live) return;
+            if (ev != null && !ev.res && ev.nick != me && optRival) RivalToast(ev);
+            Refresh();
+        }
+        catch { }
+        finally { work.Stop(); }
+    }
+
+    // stan z programu na tym komputerze (linie @@STAN)
+    void OnLocal(Dictionary<string, object> d)
+    {
+        if (off) return;
+        work.Start();
+        try
+        {
+            string t = Str(d, "t");
+            if (t == "state")
+            {
+                string st = Str(d, "st");
+                if (st == "belka")
+                {
+                    var x = d.ContainsKey("x") ? d["x"] as Dictionary<string, object> : null;
+                    var c = new Dictionary<string, object>();
+                    if (x != null) foreach (var kv in x) c[kv.Key] = kv.Value;
+                    c["hill"] = Str(d, "hill");
+                    cond = c; condRun = false; condAt = DateTime.Now; tableUntil = DateTime.MinValue;
+                }
+                else if (st == "wyniki") { resultsScreen = Str(d, "on").ToLowerInvariant() == "true"; }
+                else { cond = null; if (st == "menu") tableUntil = DateTime.MinValue; }
+            }
+            else if (t == "run") { cond = d; condRun = true; condAt = DateTime.Now; }
+            else if (t == "jump") { cond = null; tableUntil = DateTime.Now.AddSeconds(12); }
+            else if (t == "hill") { cond = null; }
+            else return;
+            Refresh();
+        }
+        catch { }
+        finally { work.Stop(); }
+    }
+
+    // ------------------------------------------------------------------ tresc
+    class Block { public Color accent; public string label, big, sub; public List<string[]> rows; public bool mid; }
+
+    void Refresh()
+    {
+        if (off || win == null) return;
+        bool was = work.IsRunning; work.Start();
+        try
+        {
+            var now = DateTime.Now;
+            if (cond != null && (now - condAt).TotalSeconds > (condRun ? 60 : 120)) cond = null;
+            var blocks = new List<Block>();
+            Comp cc = cond != null ? model.CurrentComp(me, cond, qMine) : null;
+            if (cond != null && optBeat && cc != null)
+            {
+                var b = BeatBlock(cc);
+                if (b != null) blocks.Add(b);
+            }
+            bool tableNow = optTable != "wylaczona" && (cond != null || now < tableUntil || resultsScreen);
+            if (tableNow)
+            {
+                Comp tc = cc ?? model.LatestComp(me);
+                var b = TableBlock(tc);
+                if (b != null) blocks.Add(b);
+            }
+            if (now < toastUntil) blocks.Add(new Block { accent = Color.FromArgb(255, 176, 32), label = "SKOCZYŁ RYWAL", big = toastBig, sub = toastSub, mid = true });
+
+            // nastepne sprawdzenie: koniec komunikatu, koniec tabelki po skoku, przeterminowany stan
+            DateTime next = DateTime.MaxValue;
+            if (now < toastUntil) next = toastUntil;
+            if (now < tableUntil && tableUntil < next) next = tableUntil;
+            if (cond != null) { var ce = condAt.AddSeconds(condRun ? 61 : 121); if (ce < next) next = ce; }
+            timer.Stop();
+            if (next != DateTime.MaxValue) { timer.Interval = Math.Max(50, (int)Math.Min(int.MaxValue, (next - now).TotalMilliseconds + 30)); timer.Start(); }
+
+            string sig = string.Join("¦", blocks.Select(x => x.label + "|" + x.big + "|" + x.sub + "|" + (x.rows == null ? "" : string.Join(";", x.rows.Select(r => string.Join(",", r)).ToArray()))).ToArray());
+            if (sig == lastSig) return;
+            lastSig = sig;
+            if (blocks.Count == 0) { if (win.Visible) win.Hide(); return; }
+            var sw = Stopwatch.StartNew();
+            Draw(blocks);
+            sw.Stop();
+            double ms = sw.Elapsed.TotalMilliseconds;
+            renders++; renderSum += ms; if (ms > renderMax) renderMax = ms;
+            var beat = blocks.FirstOrDefault(x => x.label.StartsWith("DO POBICIA") || x.label.StartsWith("PROWADZENIE"));
+            if (beat != null)
+            {
+                string l = beat.label + ": " + beat.big + (beat.sub != "" ? " (" + beat.sub + ")" : "");
+                if (l != lastLogged) { lastLogged = l; Log("Nakładka: " + l.Replace("DO POBICIA", "do pobicia") + ", rysowanie " + ms.ToString("0.0", Inv) + " ms", true); }
+            }
+            CheckFullscreen();
+        }
+        catch (Exception e) { Log("Nakładka: błąd rysowania (" + e.Message + ")", false); }
+        finally { if (!was) work.Stop(); }
+    }
+
+    Block BeatBlock(Comp c)
+    {
+        var x = model.ToBeat(c, me);
+        if (x == null) return null;
+        string live = condRun ? "W LOCIE" : "NA BELCE";
+        if (x.sure != null)
+            return new Block { accent = Color.FromArgb(40, 200, 90), label = "PROWADZENIE PEWNE · " + x.stage.ToUpperInvariant(), big = x.sure + " skończył bez tej serii", sub = "" };
+        var H = model.HillCalc(c.key, c.hill, cond);
+        string big, sub = x.who + ": " + F1(x.T) + " pkt";
+        if (H == null) big = "potrzebujesz " + F1(x.need) + " pkt";
+        else
+        {
+            var nd = Model.NeedDist(x.need, H, cond);
+            string dir = Str(cond, "wind_dir"); double? v = Num(cond, "wind_ms");
+            double dist = dir == "tail" && nd.tail.HasValue ? nd.tail.Value : dir == "head" && nd.head.HasValue ? nd.head.Value : nd.zero;
+            big = M(dist);
+            if (v.HasValue && v.Value > 0)
+            {
+                if (dir == "tail" || dir == "head") sub += " · wiatr " + v.Value.ToString("0.0", Inv) + " m/s " + (dir == "tail" ? "w plecy" : "pod narty");
+                else
+                {
+                    var alt = new List<string>();
+                    if (nd.tail.HasValue) alt.Add("w plecy " + M(nd.tail.Value));
+                    if (nd.head.HasValue) alt.Add("pod narty " + M(nd.head.Value));
+                    sub += " · bez wiatru" + (alt.Count > 0 ? " (" + string.Join(", ", alt.ToArray()) + ")" : "");
+                }
+            }
+            if (H.est) sub += " · szacunkowo";
+        }
+        return new Block { accent = Color.FromArgb(40, 200, 90), label = "DO POBICIA · " + x.stage.ToUpperInvariant() + " · " + live, big = big, sub = sub };
+    }
+
+    // tabelka Ty vs rywal z biezacego konkursu
+    Block TableBlock(Comp c)
+    {
+        if (c == null || c.players.Count < 2) return null;
+        var ps = c.players.Values.ToList();
+        Func<Player, double> score = p => p.P.max > 0 ? (p.P.total ?? 0) : (p.P.qual != null ? (p.P.qual.total ?? 0) : -1);
+        Func<Player, int> lvl = p => p.P.max > 0 ? p.P.max : (p.P.qual != null ? 0 : -1);
+        ps.Sort((a, b) => lvl(b) != lvl(a) ? lvl(b) - lvl(a) : score(b).CompareTo(score(a)));
+        var rows = new List<string[]>();
+        var lead = ps[0];
+        string label = "KONKURS · " + HillName(c.hill).ToUpperInvariant();
+        if (optTable == "zwinieta")
+        {
+            var a = ps[0]; var b = ps[1];
+            string txt;
+            if (lvl(a) < 0) return null;
+            if (lvl(b) == lvl(a)) { double d = score(a) - score(b); txt = Math.Abs(d) < 0.05 ? "remis: " + a.nick + " i " + b.nick + " po " + F1(score(a)) + " pkt" : a.nick + " +" + F1(d) + " pkt nad " + b.nick; }
+            else txt = a.nick + " " + F1(score(a)) + " pkt (" + Stage(lvl(a)) + ") · " + b.nick + (lvl(b) < 0 ? " jeszcze nie skakał" : " " + F1(score(b)) + " pkt (" + Stage(lvl(b)) + ")");
+            return new Block { accent = Color.FromArgb(90, 150, 255), label = label, big = null, sub = txt };
+        }
+        int rank = 0;
+        bool same = ps.All(p => lvl(p) == lvl(lead));     // miejsca tylko, gdy wszyscy sa po tej samej czesci konkursu
+        foreach (var p in ps)
+        {
+            rank++;
+            int l = lvl(p);
+            string pts = l < 0 ? "jeszcze nie skakał" : F1(score(p)) + " pkt";
+            string stage = l < 0 ? "" : Stage(l);
+            var a = l > 0 ? p.P.s[l] : p.P.qual;
+            string plc = a != null && a.place.HasValue ? a.place.Value + ". w grze" : "";
+            string diff = "";
+            if (p != lead && l >= 0 && l == lvl(lead)) diff = "−" + F1(score(lead) - score(p));
+            rows.Add(new[] { (same && l >= 0 ? rank + "." : "–"), p.nick + (p.nick == me ? " (Ty)" : ""), pts, stage, plc, diff });
+        }
+        return new Block { accent = Color.FromArgb(90, 150, 255), label = label, rows = rows, sub = "" };
+    }
+
+    void RivalToast(Ev e)
+    {
+        var info = model.StageOf(e);
+        string stage = info == null ? "" : Stage(info.stage);
+        toastBig = e.nick + ": " + e.dist.ToString("0.0#", Inv) + " m" + (e.fall ? " (upadek)" : "");
+        var sub = new List<string>();
+        if (e.total.HasValue) sub.Add("nota " + F1(e.total.Value) + " pkt");
+        if (stage != "") sub.Add(stage);
+        if (e.place.HasValue) sub.Add(e.place.Value + ". miejsce");
+        if (info != null)
+        {
+            var mine = model.MyAt(me, info.compId, info.stage);
+            if (mine.HasValue && e.total.HasValue)
+            {
+                double d = mine.Value - e.total.Value;
+                sub.Add(Math.Abs(d) < 0.05 ? "remis" : d > 0 ? "prowadzisz o " + F1(d) + " pkt" : e.nick + " prowadzi o " + F1(-d) + " pkt");
+            }
+        }
+        toastSub = string.Join(" · ", sub.ToArray());
+        toastUntil = DateTime.Now.AddSeconds(7);
+        Log("Nakładka: skok rywala - " + toastBig + (toastSub != "" ? " (" + toastSub + ")" : ""), true);
+    }
+
+    static string Stage(int s) { return s == 0 ? "kwalifikacje" : s + ". seria"; }
+    static string HillName(string h) { return Regex.Replace(h ?? "", @"\s+", " ").Trim(); }
+
+    // ------------------------------------------------------------------ rysowanie
+    void Draw(List<Block> blocks)
+    {
+        using (var bmp = Compose(blocks, sc))
+        {
+            // srodek u gory ekranu, pod linia z belka (nie zaslania paska z wynikiem na dole)
+            int px = (scrW - bmp.Width) / 2, py = (int)(92 * sc);
+            IntPtr old = DpiOn();
+            try { win.SetBitmap(bmp, px, py); } finally { DpiOff(old); }
+        }
+    }
+
+    static Bitmap Compose(List<Block> blocks, float s)
+    {
+        using (var fLabel = new Font("Segoe UI", 10.5f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fBig0 = new Font("Segoe UI", 34f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fMid = new Font("Segoe UI", 22f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fSub = new Font("Segoe UI", 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var fRow = new Font("Segoe UI", 15f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fRowS = new Font("Segoe UI", 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var measure = new Bitmap(1, 1))
+        using (var mg = Graphics.FromImage(measure))
+        {
+            mg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            float pad = 14 * s, gap = 8 * s, bar = 6 * s;
+            int[] colW = new int[6];
+            var heights = new List<float>(); float width = 300 * s;
+            foreach (var b in blocks)
+            {
+                var fBig = b.mid ? fMid : fBig0;
+                float h = pad, w = mg.MeasureString(b.label, fLabel).Width;
+                h += fLabel.Height + 2 * s;
+                if (!string.IsNullOrEmpty(b.big)) { w = Math.Max(w, mg.MeasureString(b.big, fBig).Width); h += fBig.Height; }
+                if (b.rows != null)
+                {
+                    foreach (var r in b.rows)
+                        for (int i = 0; i < r.Length; i++)
+                            colW[i] = Math.Max(colW[i], (int)mg.MeasureString(r[i], i < 3 ? fRow : fRowS).Width + (int)(10 * s));
+                    w = Math.Max(w, colW.Sum());
+                    h += b.rows.Count * (fRow.Height + 4 * s);
+                }
+                if (!string.IsNullOrEmpty(b.sub)) { w = Math.Max(w, mg.MeasureString(b.sub, fSub).Width); h += fSub.Height + 2 * s; }
+                h += pad - 2 * s;
+                heights.Add(h); width = Math.Max(width, w + 2 * pad + bar);
+            }
+            int W = (int)Math.Ceiling(width), H = (int)Math.Ceiling(heights.Sum() + gap * (blocks.Count - 1));
+            var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.Transparent);
+                float y = 0;
+                using (var bg = new SolidBrush(Color.FromArgb(218, 14, 28, 70)))
+                using (var white = new SolidBrush(Color.White))
+                using (var dim = new SolidBrush(Color.FromArgb(200, 225, 235, 255)))
+                for (int k = 0; k < blocks.Count; k++)
+                {
+                    var b = blocks[k]; float h = heights[k]; var fBig = b.mid ? fMid : fBig0;
+                    using (var path = Round(new RectangleF(0, y, W, h), 8 * s)) g.FillPath(bg, path);
+                    using (var ab = new SolidBrush(b.accent)) g.FillRectangle(ab, 0, y + 6 * s, bar, h - 12 * s);
+                    float x0 = bar + pad, yy = y + pad - 2 * s;
+                    using (var lb = new SolidBrush(b.accent)) g.DrawString(b.label, fLabel, lb, x0, yy);
+                    yy += fLabel.Height + 2 * s;
+                    if (!string.IsNullOrEmpty(b.big)) { g.DrawString(b.big, fBig, white, x0 - 2 * s, yy); yy += fBig.Height; }
+                    if (b.rows != null)
+                        foreach (var r in b.rows)
+                        {
+                            float x = x0;
+                            for (int i = 0; i < r.Length; i++)
+                            {
+                                bool strong = i < 3;
+                                g.DrawString(r[i], strong ? fRow : fRowS, strong ? white : dim, x, yy + (strong ? 0 : 2 * s));
+                                x += colW[i];
+                            }
+                            yy += fRow.Height + 4 * s;
+                        }
+                    if (!string.IsNullOrEmpty(b.sub)) g.DrawString(b.sub, fSub, dim, x0, yy);
+                    y += h + gap;
+                }
+            }
+            return bmp;
+        }
+    }
+
+    static GraphicsPath Round(RectangleF r, float rad)
+    {
+        var p = new GraphicsPath(); float d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure(); return p;
+    }
+
+    // ------------------------------------------------------------------ obciazenie i pelny ekran
+    void Report(bool force)
+    {
+        var now = DateTime.Now;
+        double sec = (now - repAt).TotalSeconds;
+        if (sec < 1) return;
+        var proc = Process.GetCurrentProcess().TotalProcessorTime;
+        long w = work.ElapsedTicks, n = Interlocked.Read(ref netTicks);
+        double ownMs = (w - workAt) * 1000.0 / Stopwatch.Frequency + (n - netAt) * 1000.0 / Stopwatch.Frequency;
+        double ownPct = ownMs / (sec * 1000) * 100, procPct = (proc - procAt).TotalMilliseconds / (sec * 1000) * 100;
+        int rn = renders - rendersAt;
+        repAt = now; procAt = proc; workAt = w; netAt = n; rendersAt = renders;
+        if (rn == 0 && !force) return;      // nakladka sie nie pokazywala: nie zasmiecamy dziennika
+        string txt = "Nakładka: obciążenie " + ownPct.ToString("0.00", Inv) + "% jednego rdzenia procesora (całe okno programu " + procPct.ToString("0.0", Inv) + "%), "
+            + rn + " odświeżeń w " + (sec / 60).ToString("0", Inv) + " min, rysowanie śr. " + (renders > 0 ? renderSum / renders : 0).ToString("0.0", Inv) + " ms (maks. " + renderMax.ToString("0.0", Inv) + " ms)";
+        // zabezpieczenie: gdyby nakladka zaczela obciazac komputer, wylacza sie do ponownego uruchomienia programu
+        if (ownPct > 3 || renderMax > 120)
+        {
+            off = true; timer.Stop(); try { win.Hide(); } catch { }
+            Log(txt + " - za duże obciążenie, wyłączam nakładkę do ponownego uruchomienia programu", false);
+        }
+        else Log(txt, true);
+    }
+
+    void CheckFullscreen()
+    {
+        if (warnedFs) return;
+        int st;
+        try { if (SHQueryUserNotificationState(out st) != 0) return; } catch { return; }
+        if (st == 3)     // QUNS_RUNNING_D3D_FULL_SCREEN: gra w trybie pelnoekranowym "exclusive"
+        {
+            warnedFs = true;
+            Log("Gra działa w trybie pełnoekranowym (exclusive). Jeśli nie widzisz nakładki, ustaw w grze okno bez ramek albo okno 1920x1080.", false);
+        }
+    }
+
+    void Log(string text, bool ok)
+    {
+        if (gui == null) { Console.WriteLine(text); return; }
+        gui.AddLog(Time() + (ok ? "  OK  " : "  !!  ") + text, ok ? Color.FromArgb(110, 220, 140) : Color.FromArgb(255, 190, 90));
+    }
+    static string Time() { return DateTime.Now.ToString("HH:mm:ss"); }
+
+    // ------------------------------------------------------------------ pomocnicze
+    internal static string Str(Dictionary<string, object> d, string k)
+    {
+        object v; if (d == null || !d.TryGetValue(k, out v) || v == null) return "";
+        return Convert.ToString(v, Inv);
+    }
+    internal static double? Num(Dictionary<string, object> d, string k)
+    {
+        object v; if (d == null || !d.TryGetValue(k, out v) || v == null) return null;
+        if (v is string) { double x; return double.TryParse((string)v, NumberStyles.Float, Inv, out x) ? (double?)x : null; }
+        if (v is bool) return null;
+        try { return Convert.ToDouble(v, Inv); } catch { return null; }
+    }
+    static double UnixNow() { return (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds; }
+    static string F1(double x) { return x.ToString("0.0", Inv); }
+    static string M(double x) { return Math.Max(0, x).ToString("0.0", Inv) + " m"; }
+
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+    static IntPtr DpiOn() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { return IntPtr.Zero; } }
+    static void DpiOff(IntPtr old) { if (old == IntPtr.Zero) return; try { SetThreadDpiAwarenessContext(old); } catch { } }
+}
+
+// ---------------------------------------------------------------------- okno warstwowe (przezroczyste, nieklikalne)
+class OverlayWindow : Form
+{
+    public OverlayWindow()
+    {
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+        Text = "DSJ4 Live - nakładka";
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // WS_EX_LAYERED | WS_EX_TRANSPARENT (klik przechodzi do gry) | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+            cp.ExStyle |= 0x80000 | 0x20 | 0x8 | 0x80 | 0x8000000;
+            return cp;
+        }
+    }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x84) { m.Result = new IntPtr(-1); return; }   // WM_NCHITTEST: HTTRANSPARENT
+        if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; }    // WM_MOUSEACTIVATE: MA_NOACTIVATE
+        base.WndProc(ref m);
+    }
+
+    public void SetBitmap(Bitmap bmp, int x, int y)
+    {
+        IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = IntPtr.Zero, old = IntPtr.Zero;
+        try
+        {
+            hb = bmp.GetHbitmap(Color.FromArgb(0));
+            old = SelectObject(mem, hb);
+            var size = new SIZE { cx = bmp.Width, cy = bmp.Height };
+            var src = new POINT(); var dst = new POINT { x = x, y = y };
+            var bf = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+            UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref bf, 2);
+        }
+        finally
+        {
+            ReleaseDC(IntPtr.Zero, screen);
+            if (hb != IntPtr.Zero) { SelectObject(mem, old); DeleteObject(hb); }
+            DeleteDC(mem);
+        }
+        if (!Visible) Show();
+        // gra tez moze byc "zawsze na wierzchu": przy kazdym pokazaniu wracamy na sama gore, bez aktywowania
+        SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pprSrc, int crKey, ref BLENDFUNCTION pblend, int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+}
+
+// ---------------------------------------------------------------------- dane konkursow (jak build/analyze na tablicy)
+class Ev
+{
+    public string uid, nick, hill, kind, file; public bool res, fin, fall; public double ts, dist;
+    public double[] d; public double? total; public int? place, series;
+}
+class Seg { public double? total; public int? place; public Ev ev; }
+class Analysis { public Seg qual; public Dictionary<int, Seg> s = new Dictionary<int, Seg>(); public int max; public double? total; public bool done; }
+class Visit { public string nick, key, id, hill; public List<Ev> res = new List<Ev>(), jmp = new List<Ev>(); public bool later; public bool? qOn; }
+class Player { public string nick; public Analysis P; public Visit v; }
+class Comp { public string id, key, hill; public int idx; public Dictionary<string, Player> players = new Dictionary<string, Player>(); }
+class HillData { public double k, mv; public double? hs, head, tail; public bool est; }
+class BeatResult { public string stage, who, sure; public double T, need; }
+class StageInfo { public string compId; public int stage; }
+
+class Model
+{
+    public string admin = "", meNick = "";
+    public bool meQ = true;      // ustawienie "kwalifikacje" z tego komputera (gdy w pokoju nie ma jeszcze "hello")
+    readonly HashSet<string> uids = new HashSet<string>();
+    readonly List<Ev> evs = new List<Ev>();
+    readonly List<Dictionary<string, object>> hills = new List<Dictionary<string, object>>();
+    readonly List<Dictionary<string, object>> ctrl = new List<Dictionary<string, object>>();
+    readonly Dictionary<string, KeyValuePair<double, bool>> helloQ = new Dictionary<string, KeyValuePair<double, bool>>();
+    const int AdvQ = 50;
+
+    static string S(Dictionary<string, object> d, string k) { return Nakladka.Str(d, k); }
+    static double? N(Dictionary<string, object> d, string k) { return Nakladka.Num(d, k); }
+    static double[] Arr(Dictionary<string, object> d, string k)
+    {
+        object v; if (!d.TryGetValue(k, out v) || v == null) return null;
+        var a = v as System.Collections.IEnumerable; if (a == null || v is string) return null;
+        var l = new List<double>(); foreach (var x in a) { try { l.Add(Convert.ToDouble(x, CultureInfo.InvariantCulture)); } catch { } }
+        return l.ToArray();
+    }
+    static bool Near(double a, double b) { return Math.Abs(a - b) < 0.06; }
+
+    public Ev Add(Dictionary<string, object> d)
+    {
+        if (N(d, "v") != 1 || S(d, "uid") == "") return null;
+        string t = S(d, "t");
+        if (t == "arch")
+        {
+            object items; if (d.TryGetValue("items", out items) && items is System.Collections.IEnumerable)
+                foreach (var x in (System.Collections.IEnumerable)items) { var dx = x as Dictionary<string, object>; if (dx != null) Add(dx); }
+            return null;
+        }
+        if (!uids.Add(S(d, "uid"))) return null;
+        double ts = N(d, "ts") ?? 0;
+        string nick = S(d, "nick");
+        if (t == "jump")
+        {
+            var e = new Ev { uid = S(d, "uid"), nick = nick, hill = S(d, "hill"), ts = ts, total = N(d, "total"), fall = S(d, "fall").ToLowerInvariant() == "true" };
+            e.d = Arr(d, "dists"); double? dist = N(d, "dist");
+            if (e.d == null || e.d.Length == 0) e.d = dist.HasValue ? new[] { dist.Value } : new double[0];
+            if (e.d.Length == 0) return null;
+            e.dist = e.d[e.d.Length - 1];
+            var pl = N(d, "place"); if (pl.HasValue) e.place = (int)pl.Value;
+            // ten sam skok wyslany dwa razy: zostaje pierwszy
+            foreach (var x in evs)
+                if (!x.res && x.nick == nick && Math.Abs(x.ts - ts) <= 300 && x.d.Length == e.d.Length && x.d.Zip(e.d, (a, b) => Near(a, b)).All(z => z)
+                    && (!x.total.HasValue || !e.total.HasValue || Math.Abs(x.total.Value - e.total.Value) < 0.06)) return null;
+            Insert(e); return e;
+        }
+        if (t == "")
+        {
+            string kind = S(d, "kind"); if (kind == "") return null;
+            var e = new Ev { uid = S(d, "uid"), nick = nick, hill = S(d, "hill"), ts = ts, res = true, kind = kind, total = N(d, "total"), file = S(d, "file") };
+            e.d = Arr(d, "jumps") ?? new double[0];
+            var se = N(d, "series"); if (se.HasValue) e.series = (int)se.Value;
+            var pl = N(d, "place"); if (pl.HasValue) e.place = (int)pl.Value;
+            e.fin = S(d, "final").ToLowerInvariant() == "true" || Regex.IsMatch(Fold(e.file), "koncow|final");
+            Insert(e); return e;
+        }
+        if (t == "hill") { hills.Add(d); return null; }
+        if (t == "hello")
+        {
+            object q; if (d.TryGetValue("q", out q) && q is bool)
+            {
+                KeyValuePair<double, bool> old;
+                if (!helloQ.TryGetValue(nick, out old) || old.Key <= ts) helloQ[nick] = new KeyValuePair<double, bool>(ts, (bool)q);
+            }
+            return null;
+        }
+        if (t == "reset" || t == "restore" || t == "cut" || t == "uncut") ctrl.Add(d);
+        return null;
+    }
+
+    void Insert(Ev e)
+    {
+        int i = evs.Count; while (i > 0 && evs[i - 1].ts > e.ts) i--;
+        evs.Insert(i, e);
+    }
+
+    // wyczyszczenie tablicy (reset) i czyszczenie sezonu (cut) jak na tablicy
+    Func<double, bool> Valid()
+    {
+        double R = 0;
+        foreach (var c in ctrl.OrderBy(c => N(c, "ts") ?? 0))
+        {
+            string t = S(c, "t");
+            if (t == "reset") R = N(c, "ts") ?? 0;
+            if (t == "restore" && (admin == "" || S(c, "by") == admin)) R = N(c, "reset_to") ?? 0;
+        }
+        var un = new HashSet<string>(ctrl.Where(c => S(c, "t") == "uncut").Select(c => S(c, "cut")));
+        var cuts = ctrl.Where(c => S(c, "t") == "cut" && !un.Contains(S(c, "uid")) && N(c, "from").HasValue).Select(c => new[] { N(c, "from").Value, N(c, "ts") ?? 0 }).ToList();
+        return ts => ts >= R && !cuts.Any(c => ts >= c[0] && ts <= c[1]);
+    }
+
+    public static string Fold(string s)
+    {
+        var n = (s ?? "").Normalize(NormalizationForm.FormD); var sb = new StringBuilder();
+        foreach (char c in n) if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) sb.Append(c);
+        return sb.ToString().Replace('ł', 'l').Replace('Ł', 'l').ToLowerInvariant();
+    }
+    public static string Hk(string h)
+    {
+        var f = Fold(h);
+        var m = Regex.Match(f, @"(?:hs|k)\s?(\d{2,3})"); if (m.Success) return "hs" + m.Groups[1].Value;
+        var w = Regex.Match(f, "[a-z]{3,}"); return w.Success ? w.Value : "";
+    }
+
+    static bool Fin(Visit v) { return v.res.Any(x => x.kind == "comp" && x.fin); }
+    static bool Dnq(Visit v) { return !v.res.Any(x => x.kind == "comp") && v.res.Any(x => x.kind == "qual" && x.place > AdvQ); }
+    static int SerDone(Visit v)
+    {
+        int m = 0; foreach (var x in v.res) if (x.kind == "comp") m = Math.Max(m, x.series ?? 0);
+        int ones = 0; foreach (var j in v.jmp) { if (j.d.Length >= 2) m = Math.Max(m, j.d.Length); else ones++; }
+        if (ones >= 2) m = Math.Max(m, 1); return m;
+    }
+
+    public List<Visit> Visits(string nick)
+    {
+        var ok = Valid();
+        var vs = new List<Visit>(); Visit cur = null; var occ = new Dictionary<string, int>();
+        foreach (var e in evs)
+        {
+            if (e.nick != nick || !ok(e.ts)) continue;
+            string k = Hk(e.hill);
+            if (k == "") { if (cur == null) continue; k = cur.key; }
+            bool restart = cur != null && k == cur.key && Fin(cur) && (!e.res || !e.fin);
+            if (cur == null || k != cur.key || restart)
+            {
+                int n; occ.TryGetValue(k, out n); occ[k] = ++n;
+                cur = new Visit { nick = nick, key = k, id = k + "#" + n, hill = e.hill }; vs.Add(cur);
+            }
+            if (e.res) { cur.res.Add(e); cur.hill = e.hill; } else { cur.jmp.Add(e); if (cur.res.Count == 0 && e.hill != "") cur.hill = e.hill; }
+        }
+        for (int i = 0; i < vs.Count; i++) vs[i].later = i < vs.Count - 1;
+        KeyValuePair<double, bool> hq; bool hasHq = helloQ.TryGetValue(nick, out hq);
+        if (!hasHq && nick == meNick) { hq = new KeyValuePair<double, bool>(0, meQ); hasHq = true; }
+        bool? q = null;
+        foreach (var v in vs)
+        {
+            v.qOn = hasHq ? hq.Value : q;
+            int ones = v.jmp.Count(j => j.d.Length == 1);
+            bool ser = v.res.Any(x => x.kind == "comp") || v.jmp.Any(j => j.d.Length >= 2);
+            if (v.res.Any(x => x.kind == "qual") || ones >= 2) q = true; else if (ser && q == null && ones <= 1) q = false;
+        }
+        return vs;
+    }
+
+    public static Analysis Analyze(Visit v)
+    {
+        var P = new Analysis();
+        var used = new HashSet<Ev>();
+        Func<double, Ev> take = dd => { var j = v.jmp.FirstOrDefault(x => !used.Contains(x) && Near(x.dist, dd)); if (j != null) used.Add(j); return j; };
+        var qr = v.res.LastOrDefault(r => r.kind == "qual");
+        if (qr != null) { var j = qr.d.Length > 0 ? take(qr.d[0]) : null; P.qual = new Seg { total = qr.total, place = qr.place, ev = j }; }
+        var cr = v.res.Where(r => r.kind == "comp").ToList();
+        var byS = new Dictionary<int, Ev>();
+        foreach (var r in cr) { int s = r.series ?? 0; Ev o; if (!byS.TryGetValue(s, out o) || o.ts <= r.ts) byS[s] = r; }
+        Ev top = null; foreach (var r in cr) if (top == null || (r.series ?? 0) > (top.series ?? 0) || ((r.series ?? 0) == (top.series ?? 0) && r.ts >= top.ts)) top = r;
+        if (top != null)
+            for (int s = 1; s <= (top.series ?? 0); s++)
+            {
+                Ev j = s - 1 < top.d.Length ? take(top.d[s - 1]) : null; Ev r; byS.TryGetValue(s, out r);
+                P.s[s] = new Seg { total = r != null ? r.total : (s == top.series ? top.total : (j != null ? j.total : null)), place = r != null ? r.place : (j != null ? j.place : null), ev = j };
+            }
+        var rest = v.jmp.Where(j => !used.Contains(j)).ToList();
+        foreach (var j in rest.Where(x => x.d.Length >= 2).ToList())
+        {
+            int n = j.d.Length;
+            if (!P.s.ContainsKey(n)) P.s[n] = new Seg { total = j.total, place = j.place, ev = j };
+            if (!P.s.ContainsKey(1))
+            {
+                var j1 = rest.FirstOrDefault(x => x.d.Length == 1 && !used.Contains(x) && Near(x.dist, j.d[0]));
+                P.s[1] = new Seg { total = j1 != null ? j1.total : null, place = j1 != null ? j1.place : null, ev = j1 };
+                if (j1 != null) used.Add(j1);
+            }
+            used.Add(j);
+        }
+        var ones = rest.Where(j => j.d.Length == 1 && !used.Contains(j)).ToList();
+        if (ones.Count > 0)
+        {
+            Func<Ev, Seg> sg = e => new Seg { total = e.total, place = e.place, ev = e };
+            if (P.s.ContainsKey(1)) { if (P.qual == null) P.qual = sg(ones[ones.Count - 1]); }
+            else if (ones.Count == 1 && P.qual == null && v.qOn == true) P.qual = sg(ones[0]);
+            else
+            {
+                if (ones.Count >= 2 && P.qual == null) P.qual = sg(ones[ones.Count - 2]);
+                P.s[1] = sg(ones[ones.Count - 1]);
+            }
+        }
+        P.max = P.s.Count > 0 ? P.s.Keys.Max() : 0;
+        P.total = P.max > 0 ? P.s[P.max].total : null;
+        P.done = Fin(v) || v.later;
+        return P;
+    }
+
+    IEnumerable<string> Nicks() { return evs.Select(e => e.nick).Where(n => n != "").Distinct(); }
+
+    Comp MakeComp(string id, string key, string hill, int idx)
+    {
+        var c = new Comp { id = id, key = key, hill = hill, idx = idx };
+        foreach (var n in Nicks())
+        {
+            var vs = Visits(n);
+            var v = id != null ? vs.FirstOrDefault(x => x.id == id) : (idx < vs.Count ? vs[idx] : null);
+            if (v == null) continue;
+            c.players[n] = new Player { nick = n, v = v, P = Analyze(v) };
+            if (string.IsNullOrEmpty(c.hill)) c.hill = v.hill;
+        }
+        return c;
+    }
+
+    // konkurs, w ktorym gracz jest teraz (na belce / w locie)
+    public Comp CurrentComp(string me, Dictionary<string, object> cond, bool qMine)
+    {
+        var my = Visits(me); var cur = my.Count > 0 ? my[my.Count - 1] : null;
+        string ch = S(cond, "hill"); double? hs = N(cond, "hs");
+        string condKey = Hk(ch != "" ? ch : (hs.HasValue ? "HS" + hs.Value : ""));
+        int series = (int)(N(cond, "series") ?? 0);
+        bool fresh = cur == null || (condKey != "" && condKey != cur.key) || Fin(cur) || Dnq(cur) || (series > 0 && series <= SerDone(cur));
+        Comp c;
+        if (fresh)
+        {
+            string id = condKey != "" ? condKey + "#" + (my.Count(v => v.key == condKey) + 1) : null;
+            c = MakeComp(id, condKey, ch, my.Count);
+            c.players[me] = new Player { nick = me, P = new Analysis(), v = new Visit { nick = me, key = condKey, id = id, qOn = qMine } };
+        }
+        else c = MakeComp(cur.id, cur.key, cur.hill, my.Count - 1);
+        if (c.players.ContainsKey(me)) c.players[me].v.qOn = qMine;
+        if (string.IsNullOrEmpty(c.hill)) c.hill = ch != "" ? ch : (hs.HasValue ? "HS" + hs.Value : "");
+        return c;
+    }
+
+    // ostatni konkurs gracza (ekran wynikow, po skoku)
+    public Comp LatestComp(string me)
+    {
+        var my = Visits(me); if (my.Count == 0) return null;
+        var cur = my[my.Count - 1];
+        return MakeComp(cur.id, cur.key, cur.hill, my.Count - 1);
+    }
+
+    public BeatResult ToBeat(Comp c, string me)
+    {
+        Player mp; if (!c.players.TryGetValue(me, out mp)) return null;
+        var P = mp.P; if (P.done) return null;
+        bool inQ = P.max == 0 && P.qual == null && mp.v.qOn == true;
+        int s = P.max + 1; double bas = P.max > 0 ? (P.total ?? 0) : 0;
+        double? T = null; string who = null, sure = null;
+        foreach (var kv in c.players)
+        {
+            if (kv.Key == me) continue; var R = kv.Value.P;
+            if (inQ) { if (R.qual != null && R.qual.total.HasValue && (T == null || R.qual.total > T)) { T = R.qual.total; who = kv.Key; } continue; }
+            Seg a; double? t = R.s.TryGetValue(s, out a) ? a.total : null;
+            if (t.HasValue) { if (T == null || t > T) { T = t; who = kv.Key; } }
+            else if (R.done && R.max > 0 && R.max < s && P.max >= R.max) sure = kv.Key;
+        }
+        string stage = inQ ? "kwalifikacje" : s + ". seria";
+        if (T == null) return sure != null ? new BeatResult { stage = stage, sure = sure } : null;
+        return new BeatResult { stage = stage, who = who, T = T.Value, need = T.Value - bas + 0.1 };
+    }
+
+    // dane skoczni z ekranu "Nastepne zawody"; bez nich K i wartosc metra szacujemy z HS (jak tablica)
+    public HillData HillCalc(string key, string hill, Dictionary<string, object> cond)
+    {
+        Dictionary<string, object> h = null;
+        foreach (var x in hills) if (Hk(S(x, "hill")) == key) h = x;
+        if (h != null && N(h, "k").HasValue && N(h, "mv").HasValue)
+            return new HillData { k = N(h, "k").Value, mv = N(h, "mv").Value, hs = N(h, "hs"), head = N(h, "head"), tail = N(h, "tail") };
+        double? hs = (h != null ? N(h, "hs") : null) ?? N(cond, "hs");
+        if (!hs.HasValue) { var m = Regex.Match(hill ?? "", @"HS\s?(\d{2,3})", RegexOptions.IgnoreCase); if (m.Success) hs = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture); }
+        if (!hs.HasValue) return null;
+        double k = Math.Round(hs.Value / (hs.Value >= 185 ? 1.2 : 1.12)), mv = k >= 170 ? 1.2 : k >= 100 ? 1.8 : k >= 80 ? 2.0 : 2.2;
+        return new HillData { k = k, mv = mv, hs = hs, head = h != null ? N(h, "head") : null, tail = h != null ? N(h, "tail") : null, est = true };
+    }
+
+    public class Need { public double zero; public double? tail, head; }
+    const double Judges = 54;   // zakladana suma not sedziow (3 x 18), jak na tablicy
+    public static Need NeedDist(double need, HillData H, Dictionary<string, object> run)
+    {
+        Func<double, double, double> distFor = (gp, wp) => { double b = H.k >= 170 ? 120 : 60; return H.k + (need - b - Judges - gp - wp) / H.mv; };
+        double? g = N(run, "gate"), gs = N(run, "gate_start");
+        bool coach = g.HasValue && gs.HasValue && g < gs;
+        double gp0 = N(run, "gate_pts") ?? 0;
+        double? mn = H.hs.HasValue ? Math.Round(H.hs.Value * 9.5) / 10 : (double?)null;
+        Func<double, double> one = wp =>
+        {
+            double d = distFor(gp0, wp);
+            if (coach && gp0 > 0 && mn.HasValue && d < mn.Value) d = Math.Min(distFor(0, wp), mn.Value);
+            return d;
+        };
+        var o = new Need { zero = one(0) };
+        double v = N(run, "wind_ms") ?? 0;
+        if (v != 0 && H.tail.HasValue) o.tail = one(H.tail.Value * v);
+        if (v != 0 && H.head.HasValue) o.head = one(-H.head.Value * v);
+        return o;
+    }
+
+    // ktora czesc konkursu to byl ten skok (do komunikatu po skoku rywala)
+    public StageInfo StageOf(Ev e)
+    {
+        var vs = Visits(e.nick);
+        var v = vs.FirstOrDefault(x => x.jmp.Contains(e)); if (v == null) return null;
+        var P = Analyze(v);
+        if (P.qual != null && P.qual.ev == e) return new StageInfo { compId = v.id, stage = 0 };
+        foreach (var kv in P.s) if (kv.Value.ev == e) return new StageInfo { compId = v.id, stage = kv.Key };
+        return null;
+    }
+    public double? MyAt(string me, string compId, int stage)
+    {
+        var v = Visits(me).FirstOrDefault(x => x.id == compId); if (v == null) return null;
+        var P = Analyze(v);
+        if (stage == 0) return P.qual != null ? P.qual.total : null;
+        Seg a; return P.s.TryGetValue(stage, out a) ? a.total : null;
+    }
+}

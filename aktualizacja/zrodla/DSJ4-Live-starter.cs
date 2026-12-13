@@ -4,7 +4,7 @@
 // Za pierwszym razem pyta, kim jest gracz (gracz albo admin z haslem).
 //
 // Kompilacja (Linux/mono albo Windows):
-//   mcs -sdk:4.5 -target:winexe -win32icon:DSJ4-Live.ico -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs OknoGlowne.cs
+//   mcs -sdk:4.5 -target:winexe -win32icon:DSJ4-Live.ico -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs OknoGlowne.cs Nakladka.cs
 //
 // Napisy w konsoli bez polskich znakow (stara czcionka konsoli psuje ogonki), w okienku z ogonkami.
 using System;
@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-13";
+    const string StarterVer = "13.12.2026-15";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -308,6 +308,11 @@ static class Starter
                 bool adm = role == "admin";
                 Gui.BeginInvoke((Action)(() => Gui.SetAdmin(adm)));
                 Gui.BeginInvoke((Action)(() => Gui.StartPs(psi)));
+                // nakladka na ekran gry (do pobicia, skok rywala, tabelka) - wlaczniki w Ustawieniach
+                var ncfg = ReadJson(Path.Combine(Dir, "program", "ustawienia.json"));
+                bool nOn = Str(ncfg, "nakladka", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_rywal", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_tabela", "pelna") != "wylaczona";
+                if (nOn) Gui.BeginInvoke((Action)(() => Nakladka.Start(Gui, ncfg)));
+                else Line(" Nakladka na ekran gry: wylaczona w Ustawieniach.", ConsoleColor.DarkGray);
                 PsStarted = true;
                 return 0;
             }
@@ -673,6 +678,19 @@ static class Starter
         var tFps = row("Klatek powtórki na sekundę:"); tFps.Text = Str(cfg, "powtorka_kl_s", "12"); tFps.Width = 70;
         groupEnd();
 
+        groupStart("Nakładka na ekran gry");
+        var cBeat = chk("nakladka", "„Do pobicia: … m” na belce i w locie", true);
+        var cRival = chk("nakladka_rywal", "Krótki komunikat po skoku rywala", true);
+        f.Controls.Add(new Label { Text = "Tabelka „Ty vs rywal” (belka, po skoku, ekran wyników):", Left = 24, Top = y + 3, Width = 330, BackColor = Color.Transparent });
+        var cTable = new ComboBox { Left = 360, Top = y, Width = 174, DropDownStyle = ComboBoxStyle.DropDownList };
+        cTable.Items.AddRange(new object[] { "pełna", "zwinięta (jedna linia)", "wyłączona" });
+        string tv = Str(cfg, "nakladka_tabela", "pelna");
+        cTable.SelectedIndex = tv == "zwinieta" ? 1 : tv == "wylaczona" ? 2 : 0;
+        f.Controls.Add(cTable); y += 30;
+        f.Controls.Add(new Label { Text = "Przezroczysta, nie da się jej kliknąć i nic nie zmienia w grze. Obciążenie widać w zakładce Dziennik.", Left = 24, Top = y, Width = 505, Height = 20, ForeColor = Color.DimGray, BackColor = Color.Transparent });
+        y += 22;
+        groupEnd();
+
         f.Controls.Add(new Label { Left = 16, Top = y - 6, Width = 525, Height = 54, ForeColor = Color.DimGray,
             Text = (embedded ? "Po zapisaniu program sam uruchomi się ponownie. " : "Zmiany zadziałają po ponownym uruchomieniu programu. ") + "Nazwę i pokój zmieniajcie najlepiej między sezonami: wyniki są zapisane pod nazwą gracza, a pokój musi być ten sam u obu graczy." });
         Button ok;
@@ -716,6 +734,9 @@ static class Starter
             cfg["zrzuty"] = cShots.Checked;
             cfg["powtorka"] = cReplay.Checked;
             cfg["powtorka_kl_s"] = fps;
+            cfg["nakladka"] = cBeat.Checked;
+            cfg["nakladka_rywal"] = cRival.Checked;
+            cfg["nakladka_tabela"] = cTable.SelectedIndex == 1 ? "zwinieta" : cTable.SelectedIndex == 2 ? "wylaczona" : "pelna";
             if (isAdmin) cfg["admin"] = nick;
             try { WriteText(cfgPath, Json.Serialize(cfg)); }
             catch (Exception ex) { MessageBox.Show(owner(), "Nie udało się zapisać: " + ex.Message, AppName); return; }

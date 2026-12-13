@@ -27,7 +27,7 @@ z `wersja.json`; admin ma tam swój nick.
 
 Źródło: `aktualizacja/zrodla/DSJ4-Live-starter.cs`. Kompilacja:
 
-    mcs -sdk:4.5 -target:winexe -win32icon:aktualizacja/zrodla/DSJ4-Live.ico -out:aktualizacja/DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll aktualizacja/zrodla/DSJ4-Live-starter.cs aktualizacja/zrodla/OknoGlowne.cs
+    mcs -sdk:4.5 -target:winexe -win32icon:aktualizacja/zrodla/DSJ4-Live.ico -out:aktualizacja/DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll aktualizacja/zrodla/DSJ4-Live-starter.cs aktualizacja/zrodla/OknoGlowne.cs aktualizacja/zrodla/Nakladka.cs
 
 Nowy `DSJ4-Live.exe` w repozytorium starter też podmienia sam (stary plik zmienia nazwę na `.old`).
 Opcje: `--bez-aktualizacji`, `--konsola` (pytania w konsoli zamiast okienka), `--galaz=<nazwa>` (test innej gałęzi).

@@ -26,6 +26,7 @@ class OknoGlowne : Form
     public bool IsAdmin;
     public Action Restart;
     public Action<Panel> FillSettings;   // buduje formularz ustawien w zakladce
+    public Action<Dictionary<string, object>> Stan;   // nakladka na ekran gry dostaje ten sam stan
     TabControl tabs; TabPage tSet; Panel setPanel;
 
     Label statusBig, statusSub, verLbl, connLbl, nickLbl;
@@ -256,7 +257,9 @@ class OknoGlowne : Form
 
     void OnState(Dictionary<string, object> d)
     {
+        if (Stan != null) try { Stan(d); } catch { }
         string t = S(d, "t");
+        if (t == "state" && S(d, "st") == "wyniki") return;   // ekran wynikow gry: tylko dla nakladki
         if (t == "hello")
         {
             SetStatus("Gotowy, czekam na grę", "Włącz Deluxe Ski Jump 4. Wyniki polecą na tablicę same.", Ok);
