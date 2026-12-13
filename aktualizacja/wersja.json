@@ -1,6 +1,8 @@
 {
-  "wersja": "13.12.2026-18",
+  "wersja": "13.12.2026-19",
   "opis": [
+    "Auto-eksport klika dopiero na końcowych wynikach (tytuł „Wyniki …”), każdy przycisk czytany osobno; klasyfikacja Pucharu Świata jest pomijana bez błędu.",
+    "Rekordy LR/WR czytane z prawego dolnego rogu ekranu wyników.",
     "W oknie programu widać prawdziwą wersję programu, a „Uruchom ponownie” też sprawdza aktualizacje.",
     "Rekordy skoczni z gry (LR i WR z ekranu wyników) trafiają na tablicę obok naszego rekordu.",
     "Auto-eksport: rozpoznaje ekran wyników także po napisie na przyciskach (gdy kolory ramek nie pasują) i każdą decyzję zapisuje w Dzienniku.",
