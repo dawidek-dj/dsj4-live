@@ -37,7 +37,7 @@ Ikona: `aktualizacja/zrodla/DSJ4-Live.ico`, rysowana skryptem `aktualizacja/zrod
 ## Instalator
 
 `aktualizacja/zrodla/instalator.nsi` (NSIS 3): `cd aktualizacja/zrodla && makensis instalator.nsi`.
-Instaluje starter do wybranego folderu (domyślnie Program Files), robi skróty w Menu Start (program i „folder ustawień”),
+Instaluje starter do wybranego folderu (domyślnie Program Files) i daje grupie Użytkownicy prawo zapisu do niego (icacls), więc program, ustawienia i aktualizacje leżą w folderze instalacji. Skróty: program i „Setup” (okno ustawień, `--ustawienia`) w Menu Start, „Setup” też w folderze instalacji.
 opcjonalnie na Pulpicie, wpis w „Aplikacje” i `Odinstaluj.exe`. Obok exe kładzie `instalator.txt`: wtedy starter
 kopiuje się do `%LOCALAPPDATA%\Deluxe Ski Jump 4 - Live\starter\` i stamtąd działa, a program i ustawienia trzyma
 w `%LOCALAPPDATA%\Deluxe Ski Jump 4 - Live\`. Dzięki temu aktualizacje nie potrzebują uprawnień administratora.
