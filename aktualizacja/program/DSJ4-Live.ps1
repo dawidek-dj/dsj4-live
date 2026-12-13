@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "12.12.2026-11"     # wersja programu: tablica pokazuje ja na dole strony
+$ProgVer = "13.12.2026-2"     # wersja programu: tablica pokazuje ja na dole strony
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -105,6 +105,7 @@ function Get-Kind([string]$file, [string]$head) {
     $trial = @("trial", "probna", "trening", "training"); $comp = @("competition", "konkurs", "zawody")
     $stand = @("standings", "klasyfikac")
     if (Has $name $team) { return "team" }
+    if (Has $name @("klasyfikacja po", "standings after")) { return "standings" }   # "Puchar Swiata ... Klasyfikacja po 1 konkursie"
     if ((Has $name $qual) -or ((-not (Has $name ($comp + $trial))) -and (Has $h $qual))) { return "qual" }
     if ((Has $name $trial) -or ((-not (Has $name $comp)) -and (Has $h $trial))) { return "trial" }
     if ((Has $name $stand) -and -not (Has $name $comp)) { return "standings" }
@@ -286,6 +287,7 @@ function Init-ScreenReader {
         Add-Type -TypeDefinition $code -ReferencedAssemblies "System.Drawing"
         [void][DsjWin]::SetProcessDPIAware()
         try { [DsjWind]::Load((Join-Path $Here "wiatr_wzorce.txt")) } catch {}
+        try { [DsjWind]::LoadAsym((Join-Path $Here "wiatr_kierunek.txt")) } catch {}
         Add-Type -AssemblyName System.Drawing
         $Scr.ok = $true
     } catch {
@@ -585,11 +587,14 @@ function Hill-Info($cfg) {
     if ($Hub.tick % 15 -ne 0) { return }                 # co ok. 6 s, tylko poza skokiem
     $lay = @(Get-Layouts)[0]
     if (-not (Menu-Header $lay)) { return }
-    Send-State $cfg "menu"                               # gracz jest w menu gry (np. przed konkursem)
-    if (-not $Scr.winocr) { return }
+    if (-not $Scr.winocr) { Send-State $cfg "menu"; return }   # gracz jest w menu gry (np. przed konkursem)
     $bh = Grab $lay 20 100 1300 45
     try { $title = Ocr-Text $bh } finally { $bh.Dispose() }
-    if ((Fold $title) -notmatch 'nastepne') { return }
+    $ft = Fold $title
+    # "Menu glowne": zaden konkurs nie jest odpalony, tablica nie zgaduje skoczni
+    if ($ft -match 'menu\s*g\S*wne') { Send-State $cfg "menu" "" ([ordered]@{ scr = "glowne" }); return }
+    Send-State $cfg "menu"
+    if ($ft -notmatch 'nastepne') { return }
     $m = [regex]::Match($title, '(?i):\s*(.+?(?:HS|K)\s?\d+)')
     if (-not $m.Success) { return }
     $hill = $m.Groups[1].Value.Trim()
@@ -668,7 +673,7 @@ function Auto-Export($cfg) {
 
 # Start skoczka: licznik w prawym gornym rogu (10.0, 9.6 ...) zatrzymuje sie, gdy skoczek rusza z belki.
 # Wtedy wysylamy belke (takze po zmianie trenera) i sile wiatru, zeby tablica policzyla odleglosc "do pokonania".
-$Run = @{ prev = $null; same = 0; sent = $false; f = $null; frozen = $null; seen = $false; mine = $false; hill = $null; lastGate = $null; ticks = 0 }
+$Run = @{ prev = $null; same = 0; sent = $false; f = $null; a = 0; frozen = $null; seen = $false; mine = $false; hill = $null; lastGate = $null; ticks = 0 }
 # stan gracza dla tablicy: menu -> belka (odliczanie) -> lot (wiadomosc run) -> skok (wiadomosc jump)
 # wysylany tylko przy zmianie, zeby nie zuzywac dziennego limitu wiadomosci
 $State = @{ last = "" }
@@ -697,8 +702,9 @@ function Poll-Opts($cfg) {
 }
 function Send-State($cfg, [string]$st, [string]$hill = "", $extra = $null) {
     $key = $st + "|" + $hill
-    if ($extra) { $key += "|" + $extra.gate + "|" + $extra.wind_ms }
-    if ($State.last -eq $key -or ($hill -eq "" -and -not $extra -and $State.last -like ($st + "|*"))) { return }
+    if ($extra) { $key += "|" + $extra.gate + "|" + $extra.wind_ms + "|" + $extra.scr }
+    # zwykle "menu" po "menu glowne" wysylamy (gracz wszedl do zawodow), w innych przypadkach wystarczy pierwszy stan
+    if ($State.last -eq $key -or ($hill -eq "" -and -not $extra -and $State.last -like ($st + "|*") -and $State.last -notlike "*|glowne")) { return }
     $State.last = $key
     if ((Count-Today) -ge ((Day-Limit $cfg) - 60)) { return }
     $msg = [ordered]@{ v = $Version; t = "state"; nick = $cfg.nick; st = $st; ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); adm = $cfg.admin }
@@ -733,6 +739,10 @@ function Arrow-Feature($lay) {
     $ab = Grab $lay 1745 62 140 95
     try { return [DsjWind]::Feature($ab) } finally { $ab.Dispose() }
 }
+function Arrow-Asym($lay) {
+    $ab = Grab $lay 1745 62 140 95
+    try { return [DsjWind]::Asym($ab) } finally { $ab.Dispose() }
+}
 function Run-Watch($cfg, $lay) {
     if ($Jmp.state -ne "idle") { return }
     $t = ReadNum $lay 1780 18 105 24
@@ -744,7 +754,7 @@ function Run-Watch($cfg, $lay) {
         # czekamy na jego start i czytamy od nowa belke startowa (wczesniej zostawala z pierwszego skoku)
         # (dwa kolejne odczyty inne niz zamrozony i malejace, zeby jeden zly odczyt nie wywolal drugiego startu)
         if ($null -ne $Run.frozen -and $null -ne $Run.prev -and $v -ne $Run.frozen -and $Run.prev -ne $Run.frozen -and $v -lt $Run.prev) {
-            $Run.sent = $false; $Run.same = 0; $Run.prev = $v; $Run.f = $null; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false
+            $Run.sent = $false; $Run.same = 0; $Run.prev = $v; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false
             $sg = Read-GateLine $lay; $Jmp.startGate = $sg.gate; $Jmp.startChange = $sg.change
             return
         }
@@ -782,7 +792,9 @@ function Run-Watch($cfg, $lay) {
     if ((Count-Today) -ge ((Day-Limit $cfg) - 50)) { Log "Start skoczka nie wyslany: blisko dziennego limitu wiadomosci" $false; return }
     $dir = $null; $pred = 0
     try { $Run.f = Arrow-Feature $lay; $pred = [DsjWind]::Predict($Run.f) } catch {}
+    try { $Run.a = Arrow-Asym $lay } catch { $Run.a = 0 }
     if ($pred -ge 0.6) { $dir = "tail" } elseif ($pred -le -0.6) { $dir = "head" }
+    else { $pa = 0; try { $pa = [DsjWind]::PredictAsym($Run.a) } catch {}; if ($pa -gt 0) { $dir = "tail" } elseif ($pa -lt 0) { $dir = "head" } }
     $g = Read-GateLine $lay
     $w = ReadNum $lay 1745 160 140 32
     $wm = [regex]::Match($w, '(\d{1,2}\.\d)')
@@ -809,7 +821,7 @@ function Screen-Tick($cfg) {
         if (-not $found) {
             if ([DsjReplay]::Running) { [DsjReplay]::Clear() }
             $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null
-            $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.hill = $null
+            $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.hill = $null
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch {} }
             try { Hill-Info $cfg } catch {}
             return
@@ -861,6 +873,7 @@ function Screen-Tick($cfg) {
                 if ($null -ne $wv -and $wv -ne 0) {            # nauka: jak wygladala strzalka przy tym wietrze
                     $sgn = 1; if ($wv -lt 0) { $sgn = -1 }
                     try { [DsjWind]::Add((Arrow-Feature $lay), $sgn); if ($Run.f) { [DsjWind]::Add($Run.f, $sgn) } } catch {}
+                    try { if ($Run.a) { [DsjWind]::AddAsym($Run.a, $sgn) } else { [DsjWind]::AddAsym((Arrow-Asym $lay), $sgn) } } catch {}
                 }
             }
         $again = Parse-Bar (ReadNum $lay 960 1013 932 44)          # nota mogla pojawic sie pozniej
