@@ -1,6 +1,7 @@
 {
-  "wersja": "13.12.2026-14",
+  "wersja": "13.12.2026-15",
   "opis": [
+    "Nowa nakładka na ekranie gry: na belce i w locie „do pobicia: X m” (ile trzeba skoczyć, żeby wyprzedzić kolegę), krótki komunikat po skoku kolegi i tabelka Ty vs kolega. Włączniki w Ustawieniach, obciążenie w Dzienniku.",
     "Dziennik pokazuje teraz błędy odczytu ekranu, eksportu i wysyłki (wcześniej były ukrywane). Błąd zapisu licznika nie powoduje już podwójnej wysyłki.",
     "Nowa zakładka „Ustawienia” w oknie programu (ten sam plik co Deluxe Ski Jump 4 - Live - Setup). Po zapisaniu program sam uruchamia się ponownie.",
     "Nowe okno programu zamiast czarnej konsoli: stan gry, ostatni skok, przyciski do tablicy, dziennik w osobnej zakładce.",

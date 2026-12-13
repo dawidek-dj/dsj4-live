@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-14"    # wersja programu: tablica pokazuje ja na dole strony
+$ProgVer = "13.12.2026-15"    # wersja programu: tablica pokazuje ja na dole strony
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -835,6 +835,17 @@ function Run-Watch($cfg, $lay) {
     try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($msg | ConvertTo-Json -Compress); Log "Start skoczka: belka $($g.gate), wiatr $ws m/s ($dtxt)" $true } catch {}
 }
 
+# Nakladka na ekran gry (w oknie programu) pokazuje tabelke z rywalem na ekranie wynikow gry: co ok. 2 s
+# sprawdzamy kilka pikseli ramek przyciskow (to samo co przy eksporcie) i wysylamy do okna tylko zmiane
+$ResW = @{ tick = 0; on = $false }
+function Results-Watch {
+    if ($env:DSJ4_GUI -ne "1") { return }
+    $ResW.tick = $ResW.tick + 1
+    if ($ResW.tick % 5 -ne 0) { return }
+    $on = [bool](Results-Screen (@(Get-Layouts)[0]))
+    if ($on -ne $ResW.on) { $ResW.on = $on; Gui-Stan ([ordered]@{ t = "state"; st = "wyniki"; on = $on }) }
+}
+
 # Wyladowanie = na pasku pojawia sie nowa odleglosc (w 1. serii pierwsza, w 2. serii druga).
 # Liczbe odleglosci zapamietujemy w chwili, gdy pasek sie pojawia (na rozbiegu), i czekamy na jej wzrost.
 function Screen-Tick($cfg) {
@@ -848,9 +859,11 @@ function Screen-Tick($cfg) {
             $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.hill = $null
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
             try { Hill-Info $cfg } catch { Log-Err "menu" $_ }
+            try { Results-Watch } catch {}
             return
         }
         $Scr.gamePid = [DsjWin]::ForegroundPid()      # pasek skoku widac tylko w grze: zapamietujemy jej proces
+        if ($ResW.on) { $ResW.on = $false; Gui-Stan ([ordered]@{ t = "state"; st = "wyniki"; on = $false }) }
         $n = Bar-Count $found
         if ($null -ne $Jmp.baseCount -and $null -eq $Jmp.startGate -and $Jmp.state -eq "idle") {
             $sg2 = Read-GateLine $found; $Jmp.startGate = $sg2.gate; $Jmp.startChange = $sg2.change

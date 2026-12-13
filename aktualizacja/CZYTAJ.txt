@@ -109,6 +109,23 @@ Darmowy serwer przyjmuje 250 wiadomości dziennie z jednego internetu; program
 liczy je i przy 225 przestaje wysyłać zrzuty ekranu (wyniki idą dalej).
 Zużycie procesora jest praktycznie zerowe, gra nie zwolni.
 
+Nakładka na ekranie gry
+-----------------------
+Okno programu pokazuje na ekranie gry przezroczystą nakładkę (środek u góry):
+- na belce i w locie: „DO POBICIA: 187.5 m”, czyli ile musisz skoczyć, żeby
+  wyprzedzić kolegę w tej części konkursu (kwalifikacje, 1. albo 2. seria).
+  Liczone tak samo jak na tablicy: punkty kolegi, Twoje punkty, punkty za metr,
+  belka i wiatr (noty sędziów zakładane 54 pkt). Bez ekranu „Następne zawody”
+  dane skoczni są szacowane z HS (dopisek „szacunkowo”).
+- po skoku kolegi: krótki komunikat z jego odległością, notą i różnicą punktów,
+- na belce, po Twoim skoku i na ekranie wyników: tabelka Ty vs kolega.
+Nakładki nie da się kliknąć (mysz przechodzi do gry), nic nie zmienia w grze
+i nie trafia na zrzuty ekranu ani powtórki. Włączniki: zakładka „Ustawienia”,
+ramka „Nakładka na ekran gry” (tabelka: pełna, zwinięta albo wyłączona).
+Obciążenie procesora program wypisuje w zakładce „Dziennik” co 5 minut gry.
+Gdyby nakładki nie było widać: ustaw w grze okno bez ramek albo okno 1920x1080
+(tryb pełnoekranowy „exclusive” może ją zasłaniać; program napisze to w Dzienniku).
+
 Gdy coś nie działa
 ------------------
 - Belka i wiatr nie przychodzą: ustaw w grze tryb "okno bez ramek" (borderless)
