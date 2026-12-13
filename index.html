@@ -1135,13 +1135,16 @@ async function importData(d,label){
     $("sessmsg").textContent=`Wczytano ${label} na tym urządzeniu. Żeby trafiło do wszystkich, wyślij plik adminowi.`;
   }
 }
+let snapOpen=false;
 function sessionPanel(){
   let list=[];try{list=JSON.parse(store.get(SNAP())||"[]")}catch(e){}
   const t=x=>new Date(x).toLocaleString("pl-PL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
   $("session").innerHTML=`<div class="panel"><div class="rowb"><button type="button" class="plain go" id="savefile">Zapisz sesję do pliku</button>
     <button type="button" class="plain" id="loadbtn">Wczytaj sesję z pliku</button></div>
     <span class="legend">Tablica sama robi kopię co 10 minut i tuż przed każdym wyczyszczeniem.${isAdmin()?" Przywrócenie kopii wraca u wszystkich graczy.":""}</span>
-    ${list.map((k,i)=>`<div class="rowb" style="flex-wrap:wrap"><span style="flex:1 1 100%">Kopia z ${t(k.at)} · wyniki: ${k.data.results.length+k.data.jumps.length}</span><button type="button" class="plain" data-snapdl="${i}">Pobierz</button>${isAdmin()?`<button type="button" class="plain" data-snapre="${i}">Przywróć</button>`:""}</div>`).join("")}
+    ${list.length?(()=>{const row=(k,i)=>`<div class="rowb" style="flex-wrap:wrap"><span style="flex:1 1 100%">Kopia z ${t(k.at)} · wyniki: ${k.data.results.length+k.data.jumps.length}</span><button type="button" class="plain" data-snapdl="${i}">Pobierz</button>${isAdmin()?`<button type="button" class="plain" data-snapre="${i}">Przywróć</button>`:""}</div>`;
+      // kopie zwinięte: widać tylko najnowszą, reszta po rozwinięciu
+      return `<details class="tv" id="snaps"${snapOpen?" open":""}><summary>Kopie (${list.length}) · najnowsza z ${t(list[0].at)}</summary>${list.map(row).join("")}</details>`})():""}
     <span class="legend" id="sessmsg"></span></div>`;
 }
 async function sendBundles(items){
@@ -1729,6 +1732,7 @@ $("admin").addEventListener("click",e=>{
     const k=c&&list.find(x=>x.at<=c.ts*1000+5000);if(k){for(const x of [...k.data.results,...k.data.jumps,...k.data.ctrl])add(x,false);save()}
     setTimeout(connect,500);render();return}
 });
+$("session").addEventListener("toggle",e=>{if(e.target.id==="snaps")snapOpen=e.target.open},true);
 $("session").addEventListener("click",e=>{
   if(e.target.id==="savefile")download({room:ROOM,saved:Date.now(),...dataObj()},fileName());
   if(e.target.id==="loadbtn")$("loadfile").click();
