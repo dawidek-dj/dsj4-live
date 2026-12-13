@@ -164,7 +164,7 @@ body.tv .duel:has(.fis){grid-template-columns:repeat(auto-fit,minmax(440px,1fr))
 <button type="button" class="tvx" id="tvexit" hidden>Wyjdź z trybu TV</button>
 <div id="rotate" class="rot" aria-live="polite"><span class="ri">⟳</span><b>Obróć telefon poziomo</b><small>Tryb TV jest zrobiony na ekran poziomy</small></div>
 <div class="rov" id="replay" hidden><div class="rbox"><canvas id="rcv" width="960" height="540"></canvas>
-  <div class="rbar"><span id="rtxt">Powtórka skoku</span><button type="button" class="plain" id="rres">Wynik</button><button type="button" class="plain go" id="rclose">Zamknij</button></div></div></div>
+  <div class="rbar"><span id="rtxt">Powtórka skoku</span><button type="button" class="plain" id="rres">Wynik</button><button type="button" class="plain" id="rdl" title="Zapisz powtórkę jako film">Pobierz</button><button type="button" class="plain go" id="rclose">Zamknij</button></div></div></div>
 
 <style>
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:15px}
@@ -825,7 +825,7 @@ function render(){
       ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}${fallInfo(C,n)}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
-      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m" data-gate="${esc(repLabel(lj))}">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${windMap(C,nicks)}${hillRecLine(C)}`;
+      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m" data-gate="${esc(repLabel(lj))}">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
@@ -1783,7 +1783,7 @@ function openReplay(url,spec,who,lab){const [n,cols,fw,fh,top,iv,slow0]=String(s
   closeReplay();const im=new Image();const cv=$("rcv"),g=cv.getContext("2d");$("replay").hidden=false;$("rtxt").textContent=`Powtórka · ${who||""} · wczytuję…`;
   // starsze powtórki: 4 klatki/s (pokazywane co 200 ms); nowe podają odstęp klatek (np. 83 ms = 12 kl./s) i grają w tym tempie
   const ms=iv>=30?iv:200;
-  RP={im,i:0,n,cols,fw,fh,top,t:null,res:false,raf:0};
+  RP={im,i:0,n,cols,fw,fh,top,t:null,res:false,raf:0,ms,slow,lab,who};
   const size=(w,h)=>{if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}};
   const showRes=()=>{size(im.naturalWidth,top);g.drawImage(im,0,0,im.naturalWidth,top,0,0,im.naturalWidth,top)};
   im.onload=()=>{if(!RP||RP.im!==im)return;$("rtxt").textContent=`Powtórka · ${who||""}${iv>=30?` · ${Math.round(1000/iv)} kl./s`:""}`;
@@ -1795,16 +1795,39 @@ function openReplay(url,spec,who,lab){const [n,cols,fw,fh,top,iv,slow0]=String(s
       const el=now-t0,i=slow&&el<slow*2*ms?Math.floor(el/(2*ms)):slow+Math.floor((el-slow*2*ms)/ms);
       if(i>=n){if(top){showRes();pause=now+2500}else{pause=now+700}last=-1;return}
       if(i===last)return;last=i;const x=(i%cols)*fw,y=(top||0)+Math.floor(i/cols)*fh;size(fw,fh);g.drawImage(im,x,y,fw,fh,0,0,fw,fh);
-        if(lab){let fs=Math.round(fh/13);const ft=()=>g.font=`600 ${fs}px Roboto Condensed,Arial,sans-serif`;ft();let w=g.measureText(lab).width;
-          if(w>fw-fs){fs=Math.max(8,Math.floor(fs*(fw-fs)/w));ft();w=g.measureText(lab).width}
-          g.fillStyle="rgba(10,25,70,.82)";g.fillRect(0,fh-fs*1.7,w+fs,fs*1.7);g.fillStyle="#fff";g.textBaseline="middle";g.fillText(lab,fs/2,fh-fs*.85)}};
+        repLab(g,lab,fw,fh)};
     RP.raf=requestAnimationFrame(frame)};
-  im.onerror=()=>{$("rtxt").textContent="Powtórka wygasła na serwerze (trzyma ją 3 h)."};
-  im.src=url}
+  // crossOrigin: bez tego przeglądarka nie pozwala nagrać płótna do pliku; gdy serwer tego nie obsłuży, wczytujemy zwyczajnie (bez pobierania)
+  im.onerror=()=>{if(im.crossOrigin){im.removeAttribute("crossorigin");im.src=url;return}$("rtxt").textContent="Powtórka wygasła na serwerze (trzyma ją 3 h)."};
+  im.crossOrigin="anonymous";im.src=url}
+// napis belki i wiatru na dole klatki
+function repLab(g,lab,W,H){if(!lab)return;let fs=Math.round(H/13);const ft=()=>g.font=`600 ${fs}px Roboto Condensed,Arial,sans-serif`;ft();let w=g.measureText(lab).width;
+  if(w>W-fs){fs=Math.max(8,Math.floor(fs*(W-fs)/w));ft();w=g.measureText(lab).width}
+  g.fillStyle="rgba(10,25,70,.82)";g.fillRect(0,H-fs*1.7,w+fs,fs*1.7);g.fillStyle="#fff";g.textBaseline="middle";g.fillText(lab,fs/2,H-fs*.85)}
+// pobieranie: powtórka odtwarzana raz w ukrytym płótnie i nagrywana przez przeglądarkę do pliku wideo (z wynikiem na końcu)
+async function downloadReplay(){const R=RP;if(!R||!R.im.complete||!R.im.naturalWidth||R.rec)return;
+  const btn=$("rdl");const cv=document.createElement("canvas");const W=R.top?Math.round(R.top*16/9):R.fw*2,H=R.top||R.fh*2;cv.width=W;cv.height=H;const g=cv.getContext("2d");
+  g.imageSmoothingQuality="high";
+  const types=["video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9","video/webm"];const type=window.MediaRecorder&&types.find(t=>MediaRecorder.isTypeSupported(t));
+  if(!type||!cv.captureStream){alert("Ta przeglądarka nie umie zapisać filmu. Spróbuj w Chrome albo Edge.");return}
+  const st=cv.captureStream(30);const rec=new MediaRecorder(st,{mimeType:type,videoBitsPerSecond:6e6});const parts=[];rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+  R.rec=true;btn.disabled=true;
+  const frames=[];for(let i=0;i<R.n;i++)frames.push(i<R.slow?2*R.ms:R.ms);const total=frames.reduce((a,b)=>a+b,0)+(R.top?2500:0);
+  const draw=i=>{const x=(i%R.cols)*R.fw,y=(R.top||0)+Math.floor(i/R.cols)*R.fh;g.drawImage(R.im,x,y,R.fw,R.fh,0,0,W,H);repLab(g,R.lab,W,H)};
+  const done=new Promise(res=>rec.onstop=res);draw(0);rec.start(500);const t0=performance.now();
+  await new Promise(res=>{let i=-1;const step=()=>{const el=performance.now()-t0;btn.textContent=`Nagrywam… ${Math.max(0,Math.ceil((total-el)/1000))} s`;
+    let acc=0,k=0;while(k<R.n&&acc+frames[k]<=el){acc+=frames[k];k++}
+    if(k<R.n){if(k!==i){draw(k);i=k}}else if(R.top&&el<total){if(i!==-2){g.drawImage(R.im,0,0,R.im.naturalWidth,R.top,0,0,W,H);i=-2}}else return res();
+    setTimeout(step,15)};step()});
+  rec.stop();await done;R.rec=false;btn.disabled=false;btn.textContent="Pobierz";
+  const blob=new Blob(parts,{type:type.split(";")[0]});const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download=`powtorka-${(R.who||"skok").replace(/[^\p{L}\d.]+/gu,"-").replace(/^-|-$/g,"")}.${type.includes("mp4")?"mp4":"webm"}`;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},5000)}
 function closeReplay(){if(RP){clearTimeout(RP.t);cancelAnimationFrame(RP.raf);RP=null}$("replay").hidden=true}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-rep]");if(!b)return;e.preventDefault();
   openReplay(b.dataset.url||b.getAttribute("href"),b.dataset.rep,b.dataset.who,b.dataset.gate)});
 $("rclose").addEventListener("click",closeReplay);
+$("rdl").addEventListener("click",()=>downloadReplay().catch(e=>{if(RP)RP.rec=false;$("rdl").disabled=false;$("rdl").textContent="Pobierz";alert("Nie udało się zapisać filmu: "+e.message)}));
 $("rres").addEventListener("click",()=>{if(RP){RP.res=!RP.res;$("rres").textContent=RP.res?"Powtórka":"Wynik"}});
 $("replay").addEventListener("click",e=>{if(e.target.id==="replay")closeReplay()});
 
