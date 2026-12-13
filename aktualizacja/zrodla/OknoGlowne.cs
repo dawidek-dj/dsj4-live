@@ -71,7 +71,8 @@ class OknoGlowne : Form
         // karta ostatniego skoku
         var cJump = Card(tLive, 14, 134, 170);
         cJump.Controls.Add(new Label { Text = "OSTATNI SKOK", Left = 16, Top = 10, AutoSize = true, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) });
-        jWhen = new Label { Left = 300, Top = 10, Width = 250, TextAlign = ContentAlignment.TopRight, ForeColor = Color.Gray, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+        jWhen = new Label { Left = 300, Top = 10, Width = 250, TextAlign = ContentAlignment.TopRight, ForeColor = Color.Gray };
+        cJump.Resize += (s, e) => jWhen.Left = cJump.Width - jWhen.Width - 16;
         jDist = new Label { Left = 14, Top = 30, AutoSize = true, Font = new Font("Segoe UI", 30f, FontStyle.Bold), ForeColor = Navy, Text = "–" };
         jHill = new Label { Left = 18, Top = 84, Width = 300, Height = 20, ForeColor = Color.DimGray, Text = "Jeszcze bez skoku w tej sesji" };
         cJump.Controls.AddRange(new Control[] { jWhen, jDist, jHill });
@@ -83,11 +84,12 @@ class OknoGlowne : Form
         // karta tablicy
         var cBoard = Card(tLive, 14, 316, 110);
         cBoard.Controls.Add(new Label { Text = "TABLICA WYNIKÓW", Left = 16, Top = 10, AutoSize = true, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) });
-        connLbl = new Label { Left = 200, Top = 10, Width = 350, TextAlign = ContentAlignment.TopRight, ForeColor = Color.Gray, Anchor = AnchorStyles.Top | AnchorStyles.Right, Text = "" };
+        connLbl = new Label { Left = 200, Top = 10, Width = 350, TextAlign = ContentAlignment.TopRight, ForeColor = Color.Gray, Text = "" };
+        cBoard.Resize += (s, e) => connLbl.Left = cBoard.Width - connLbl.Width - 16;
         cBoard.Controls.Add(connLbl);
         bOpen = Btn(cBoard, "Otwórz tablicę", 16, 36, true);
         bMy = Btn(cBoard, "Kopiuj mój link", 156, 36, false);
-        bFriend = Btn(cBoard, "Kopiuj link dla kolegi", 296, 36, false);
+        bFriend = Btn(cBoard, "Kopiuj link dla kolegi", 296, 36, false); bFriend.Width = 160;
         bSettings = Btn(cBoard, "Ustawienia", 16, 72, false);
         bRestart = Btn(cBoard, "Uruchom ponownie", 156, 72, false);
         bOpen.Click += (s, e) => { try { Process.Start(MyLink()); } catch { } };
