@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-18";
+    const string StarterVer = "13.12.2026-20";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -313,7 +313,7 @@ static class Starter
                 Gui.BeginInvoke((Action)(() => Gui.StartPs(psi)));
                 // nakladka na ekran gry (do pobicia, skok rywala, tabelka) - wlaczniki w Ustawieniach
                 var ncfg = ReadJson(Path.Combine(Dir, "program", "ustawienia.json"));
-                bool nOn = Str(ncfg, "nakladka", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_rywal", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_tabela", "pelna") != "wylaczona";
+                bool nOn = Str(ncfg, "nakladka", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_rywal", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_pasek", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_tabela", "pelna") != "wylaczona";
                 if (nOn) Gui.BeginInvoke((Action)(() => Nakladka.Start(Gui, ncfg)));
                 else Line(" Nakladka na ekran gry: wylaczona w Ustawieniach.", ConsoleColor.DarkGray);
                 PsStarted = true;
@@ -684,6 +684,7 @@ static class Starter
         groupStart("Nakładka na ekran gry");
         var cBeat = chk("nakladka", "„Do pobicia: … m” na belce i w locie", true);
         var cRival = chk("nakladka_rywal", "Krótki komunikat po skoku rywala", true);
+        var cPill = chk("nakladka_pasek", "Pasek u góry: czy rywal już skoczył w tej serii i z jakim wynikiem", true);
         f.Controls.Add(new Label { Text = "Tabelka „Ty vs rywal” (belka, po skoku, ekran wyników):", Left = 24, Top = y + 3, Width = 330, BackColor = Color.Transparent });
         var cTable = new ComboBox { Left = 360, Top = y, Width = 174, DropDownStyle = ComboBoxStyle.DropDownList };
         cTable.Items.AddRange(new object[] { "pełna", "zwinięta (jedna linia)", "wyłączona" });
@@ -739,6 +740,7 @@ static class Starter
             cfg["powtorka_kl_s"] = fps;
             cfg["nakladka"] = cBeat.Checked;
             cfg["nakladka_rywal"] = cRival.Checked;
+            cfg["nakladka_pasek"] = cPill.Checked;
             cfg["nakladka_tabela"] = cTable.SelectedIndex == 1 ? "zwinieta" : cTable.SelectedIndex == 2 ? "wylaczona" : "pelna";
             if (isAdmin) cfg["admin"] = nick;
             try { WriteText(cfgPath, Json.Serialize(cfg)); }

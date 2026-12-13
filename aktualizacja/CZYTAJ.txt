@@ -119,6 +119,10 @@ Okno programu pokazuje na ekranie gry przezroczystą nakładkę (środek u góry
   dane skoczni są szacowane z HS (dopisek „szacunkowo”).
 - po skoku kolegi: krótki komunikat z jego odległością, notą i różnicą punktów,
 - na belce, po Twoim skoku i na ekranie wyników: tabelka Ty vs kolega.
+- w trakcie konkursu mały pasek na samej górze: czy kolega już skoczył w tej
+  serii (szary: jeszcze nie, pomarańczowy: na belce / w locie), a po jego skoku
+  zielony z odległością, notą, miejscem i różnicą punktów. Chowa się w menu
+  i gdy przełączysz się z gry do innego okna.
 Nakładki nie da się kliknąć (mysz przechodzi do gry), nic nie zmienia w grze
 i nie trafia na zrzuty ekranu ani powtórki. Włączniki: zakładka „Ustawienia”,
 ramka „Nakładka na ekran gry” (tabelka: pełna, zwinięta albo wyłączona).

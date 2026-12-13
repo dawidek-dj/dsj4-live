@@ -1,6 +1,8 @@
 {
-  "wersja": "13.12.2026-19",
+  "wersja": "13.12.2026-20",
   "opis": [
+    "Nakładka: nowy pasek u góry ekranu w trakcie konkursu. Pokazuje, czy kolega już skoczył w tej serii (jeszcze nie skakał / na belce / w locie), a po jego skoku odległość, notę, miejsce i różnicę punktów. Włącznik w Ustawieniach.",
+    "Nakładka: przy skoku kolegi (komunikat, pasek, tabelka) widać też odległość, belkę (zmiana trenera albo jury), wiatr w m/s z kierunkiem (pod narty / w plecy) i punkty za belkę i wiatr.",
     "Auto-eksport klika dopiero na końcowych wynikach (tytuł „Wyniki …”), każdy przycisk czytany osobno; klasyfikacja Pucharu Świata jest pomijana bez błędu.",
     "Rekordy LR/WR czytane z prawego dolnego rogu ekranu wyników.",
     "W oknie programu widać prawdziwą wersję programu, a „Uruchom ponownie” też sprawdza aktualizacje.",
