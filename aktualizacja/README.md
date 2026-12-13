@@ -17,6 +17,7 @@ z `wersja.json`; admin ma tam swój nick.
 - Zmieniony program wrzuć do `aktualizacja/program/` (ps1, cs), tablicę jak dotąd do `index.html`
   w katalogu głównym (starter bierze ją stamtąd).
 - Podbij `wersja` i wpisz `opis` w `aktualizacja/wersja.json` (to widzi gracz w oknie).
+  Podbij też `$ProgVer` w `program/DSJ4-Live.ps1` na ten sam numer: okno programu na koniec pokazuje wersję z programu (`pv`).
 - Po merge do `main` obaj gracze dostają wersję przy następnym starcie.
 - Nowy plik dla graczy: dopisz go do `pliki`. `"rola": "admin"` = tylko u admina,
   `"tylko_gdy_brak": true` = nie nadpisuj (np. douczone wzorce wiatru).
