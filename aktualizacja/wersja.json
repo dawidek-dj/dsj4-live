@@ -1,6 +1,7 @@
 {
   "wersja": "13.12.2026-16",
   "opis": [
+    "Rekordy skoczni z gry (LR i WR z ekranu wyników) trafiają na tablicę obok naszego rekordu.",
     "Auto-eksport: rozpoznaje ekran wyników także po napisie na przyciskach (gdy kolory ramek nie pasują) i każdą decyzję zapisuje w Dzienniku.",
     "Powtórka całego skoku od startu z belki (do 25 s), w lepszej jakości; na tablicy z napisem belki i wiatru.",
     "Belka obniżona przez jury przed startem nie jest już pokazywana jako zmiana trenera.",
