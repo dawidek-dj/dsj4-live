@@ -4,7 +4,7 @@
 // Za pierwszym razem pyta, kim jest gracz (gracz albo admin z haslem).
 //
 // Kompilacja (Linux/mono albo Windows):
-//   mcs -sdk:4.5 -target:exe -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs
+//   mcs -sdk:4.5 -target:exe -win32icon:DSJ4-Live.ico -out:DSJ4-Live.exe -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll DSJ4-Live-starter.cs
 //
 // Napisy w konsoli bez polskich znakow (stara czcionka konsoli psuje ogonki), w okienku z ogonkami.
 using System;
@@ -495,6 +495,7 @@ static class Starter
         form.Font = new Font("Segoe UI", 10f);
         form.ClientSize = new Size(440, needRoom ? 330 : 250);
         form.TopMost = true;
+        try { form.Icon = Icon.ExtractAssociatedIcon(ExePath); } catch { }
 
         var title = new Label { Text = "Kim jesteś?", Font = new Font("Segoe UI", 14f, FontStyle.Bold), Left = 20, Top = 15, AutoSize = true };
         var rPlayer = new RadioButton { Text = "Gracz", Left = 24, Top = 60, Width = 380, Checked = true };
