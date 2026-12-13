@@ -605,38 +605,39 @@ static class Starter
         var inst = ReadJson(Path.Combine(Dir, "program", "instalacja.json"));
         bool isAdmin = Str(inst, "rola", "") == "admin";
         Func<IWin32Window> owner = () => f.FindForm();
-        int y = 14;
+        // uklad jak w "Deluxe Ski Jump 4 Setup": pola w ramkach z podpisem (Gracz, Tablica wyników, Gra, Zrzuty i powtórki)
+        int y = 10, gTop = 0;
+        string gTitle = null;
+        Action<string> groupStart = (title) => { gTitle = title; gTop = y; y += 24; };
+        Action groupEnd = () =>
+        {
+            var g = new GroupBox { Text = gTitle, Left = 10, Top = gTop, Width = 540, Height = y - gTop + 6 };
+            f.Controls.Add(g); g.SendToBack(); y += 16;
+        };
         Func<string, TextBox> row = (label) =>
         {
-            f.Controls.Add(new Label { Text = label, Left = 16, Top = y + 3, Width = 200 });
-            var t = new TextBox { Left = 220, Top = y, Width = 320 };
-            f.Controls.Add(t); y += 32; return t;
+            f.Controls.Add(new Label { Text = label, Left = 24, Top = y + 3, Width = 196, BackColor = Color.Transparent });
+            var t = new TextBox { Left = 224, Top = y, Width = 310 };
+            f.Controls.Add(t); y += 30; return t;
         };
-        f.Controls.Add(new Label { Text = "Rola na tym komputerze: " + (isAdmin ? "ADMIN" : "gracz (admin: " + Str(cfg, "admin", "") + ")"), Left = 16, Top = y, Width = 520, Font = new Font("Segoe UI", 10f, FontStyle.Bold) });
-        y += 30;
-        var tNick = row("Twoja nazwa na tablicy:"); tNick.Text = Str(cfg, "nick", "");
-        var tJumper = row("Skoczek (dokładnie jak w grze):"); tJumper.Text = Str(cfg, "skoczek", "");
-        var tRoom = row("Pokój (kod albo link):"); tRoom.Text = Str(cfg, "pokoj", "");
-        var tComps = row("Konkursów w sezonie:"); tComps.Text = Str(cfg, "konkursy_ps", "");
-        var tStats = row("Folder Stats gry:"); tStats.Text = Str(cfg, "folder_stats", ""); tStats.Width = 230;
-        var bStats = new Button { Text = "Wybierz…", Left = 455, Top = tStats.Top - 1, Width = 85, Height = 26 };
-        bStats.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = tStats.Text }) if (d.ShowDialog(owner()) == DialogResult.OK) tStats.Text = d.SelectedPath; };
-        f.Controls.Add(bStats);
-        var tToken = row("Token serwera (opcjonalnie):"); tToken.Text = Str(cfg, "token", "");
         Func<string, string, bool, CheckBox> chk = (key, label, def) =>
         {
             string v = Str(cfg, key, def ? "True" : "False");
-            var c = new CheckBox { Text = label, Left = 16, Top = y, Width = 520, Checked = v.ToLowerInvariant() != "false" };
+            var c = new CheckBox { Text = label, Left = 24, Top = y, Width = 505, Checked = v.ToLowerInvariant() != "false" };
             f.Controls.Add(c); y += 26; return c;
         };
-        y += 4;
-        var cQual = chk("kwalifikacje", "Konkursy z kwalifikacjami (pierwszy skok to kwalifikacje)", true);
-        var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
-        var cShots = chk("zrzuty", "Zrzut ekranu po skoku", true);
-        var cReplay = chk("powtorka", "Powtórka skoku (krótkie wideo)", true);
-        var tFps = row("Klatek powtórki na sekundę:"); tFps.Text = Str(cfg, "powtorka_kl_s", "12"); tFps.Width = 60;
 
-        y += 4;
+        groupStart("Gracz");
+        f.Controls.Add(new Label { Text = "Rola na tym komputerze: " + (isAdmin ? "ADMIN" : "gracz (admin: " + Str(cfg, "admin", "") + ")"), Left = 24, Top = y, Width = 505, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        y += 26;
+        var tNick = row("Twoja nazwa na tablicy:"); tNick.Text = Str(cfg, "nick", "");
+        var tJumper = row("Skoczek (dokładnie jak w grze):"); tJumper.Text = Str(cfg, "skoczek", "");
+        groupEnd();
+
+        groupStart("Tablica wyników");
+        var tRoom = row("Pokój (kod albo link):"); tRoom.Text = Str(cfg, "pokoj", "");
+        var tComps = row("Konkursów w sezonie:"); tComps.Text = Str(cfg, "konkursy_ps", ""); tComps.Width = 70;
+        var tToken = row("Token serwera (opcjonalnie):"); tToken.Text = Str(cfg, "token", "");
         Func<string> myLink = () =>
         {
             string tok = tToken.Text.Trim();
@@ -647,27 +648,46 @@ static class Starter
             string tok = tToken.Text.Trim();
             return BoardBase(cfg) + "?pokoj=" + Uri.EscapeDataString(CleanRoom(tRoom.Text)) + "&widz=1" + (tok != "" ? "&token=" + Uri.EscapeDataString(tok) : "");
         };
-        var bMy = new Button { Text = "Kopiuj mój link do tablicy", Left = 16, Top = y, Width = 255, Height = 30 };
+        y += 2;
+        var bMy = new Button { Text = "Kopiuj mój link do tablicy", Left = 24, Top = y, Width = 250, Height = 30 };
         bMy.Click += (s, e) => { try { Clipboard.SetText(myLink()); MessageBox.Show(owner(), "Skopiowano. To Twój prywatny link, nie wysyłaj go nikomu.", AppName); } catch { } };
         f.Controls.Add(bMy);
-        var bFr = new Button { Text = "Kopiuj link dla kolegi", Left = 285, Top = y, Width = 255, Height = 30 };
+        var bFr = new Button { Text = "Kopiuj link dla kolegi", Left = 284, Top = y, Width = 250, Height = 30 };
         bFr.Click += (s, e) => { try { Clipboard.SetText(friendLink()); MessageBox.Show(owner(), "Skopiowano link dla kolegi (bez Twojego klucza).", AppName); } catch { } };
         f.Controls.Add(bFr);
-        y += 40;
-        f.Controls.Add(new Label { Left = 16, Top = y, Width = 525, Height = 66, ForeColor = Color.DimGray,
+        y += 36;
+        groupEnd();
+
+        groupStart("Gra");
+        var tStats = row("Folder Stats gry:"); tStats.Text = Str(cfg, "folder_stats", ""); tStats.Width = 220;
+        var bStats = new Button { Text = "Wybierz…", Left = 449, Top = tStats.Top - 1, Width = 85, Height = 26 };
+        bStats.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = tStats.Text }) if (d.ShowDialog(owner()) == DialogResult.OK) tStats.Text = d.SelectedPath; };
+        f.Controls.Add(bStats);
+        var cQual = chk("kwalifikacje", "Konkursy z kwalifikacjami (pierwszy skok to kwalifikacje)", true);
+        var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
+        groupEnd();
+
+        groupStart("Zrzuty i powtórki");
+        var cShots = chk("zrzuty", "Zrzut ekranu po skoku", true);
+        var cReplay = chk("powtorka", "Powtórka skoku (krótkie wideo)", true);
+        var tFps = row("Klatek powtórki na sekundę:"); tFps.Text = Str(cfg, "powtorka_kl_s", "12"); tFps.Width = 70;
+        groupEnd();
+
+        f.Controls.Add(new Label { Left = 16, Top = y - 6, Width = 525, Height = 54, ForeColor = Color.DimGray,
             Text = (embedded ? "Po zapisaniu program sam uruchomi się ponownie. " : "Zmiany zadziałają po ponownym uruchomieniu programu. ") + "Nazwę i pokój zmieniajcie najlepiej między sezonami: wyniki są zapisane pod nazwą gracza, a pokój musi być ten sam u obu graczy." });
         Button ok;
         if (embedded)
         {
-            ok = new Button { Text = "Zapisz i uruchom ponownie", Left = 330, Top = y + 72, Width = 210, Height = 32 };
+            ok = new Button { Text = "Zapisz i uruchom ponownie", Left = 340, Top = y + 52, Width = 210, Height = 32 };
             f.Controls.Add(ok);
-            f.Controls.Add(new Label { Left = 16, Top = y + 112, Width = 10, Height = 10 }); // margines przy przewijaniu
+            f.Controls.Add(new Label { Left = 16, Top = y + 92, Width = 10, Height = 10 }); // margines przy przewijaniu
         }
         else
         {
             var form = (Form)f;
-            ok = new Button { Text = "Zapisz", Left = 350, Top = f.ClientSize.Height - 46, Width = 90, Height = 32 };
-            var cancel = new Button { Text = "Anuluj", Left = 450, Top = f.ClientSize.Height - 46, Width = 90, Height = 32, DialogResult = DialogResult.Cancel };
+            form.ClientSize = new Size(560, y + 100);
+            ok = new Button { Text = "Zapisz", Left = 360, Top = f.ClientSize.Height - 46, Width = 90, Height = 32 };
+            var cancel = new Button { Text = "Anuluj", Left = 460, Top = f.ClientSize.Height - 46, Width = 90, Height = 32, DialogResult = DialogResult.Cancel };
             f.Controls.Add(ok); f.Controls.Add(cancel); form.AcceptButton = ok; form.CancelButton = cancel;
         }
 
