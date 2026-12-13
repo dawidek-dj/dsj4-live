@@ -26,6 +26,14 @@ public static class DsjWin {
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40);
     SetCursorPos(old.X, old.Y);
   }
+  // klikniecie dla gry: kursor najpierw stoi nad przyciskiem (gra widzi najechanie), dluzsze wcisniecie,
+  // a kursor ZOSTAJE na przycisku (powrot kursora od razu sprawial, ze gra brala klik za "Kontynuuj")
+  public static void ClickStay(int x, int y) {
+    SetCursorPos(x - 6, y); System.Threading.Thread.Sleep(60);
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(220);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(120);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(80);
+  }
   // srednia kolorow w malym kwadracie ekranu (do sprawdzania ramek przyciskow)
   public static int[] Avg(int x, int y) {
     using (System.Drawing.Bitmap b = DsjOcr.Grab(x - 1, y - 1, 3, 3)) {

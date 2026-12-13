@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-22"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "13.12.2026-23"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -686,7 +686,7 @@ function Hill-Info($cfg) {
 # ------------------------------------------------------------ automatyczny eksport statystyk
 # Ekran wynikow ma na dole trzy przyciski w ramkach o kolorze (6,120,158). Gdy je widac, gra jest na wierzchu
 # i rozpoznawanie tekstu potwierdzi napis "Eksportuj", program klika ten przycisk (kursor wraca na miejsce).
-$Exp = @{ tick = 0; handled = $false; left = ""; clicks = 0; said = @(); colors = ""; noOcr = $false }
+$Exp = @{ tick = 0; handled = $false; left = ""; clicks = 0; said = @(); colors = ""; noOcr = $false; clickAt = [datetime]::MinValue; fileSeen = $false; title = "" }
 function Results-Screen($lay) {
     $pts = @(@(300, 1004), @(512, 1022), @(660, 1004), @(660, 1040), @(808, 1022), @(990, 1004), @(1152, 1022))
     $ok = 0; $cols = @()
@@ -714,54 +714,63 @@ function Exp-Log([string]$why, [bool]$ok = $false) {
 }
 function Auto-Export($cfg) {
     $Exp.tick = $Exp.tick + 1
-    if ($Exp.tick % 5 -ne 0) { return }                 # co ok. 2 s
+    if ($Exp.tick % 2 -ne 0) { return }
     if (-not $Scr.winocr) { if (-not $Exp.noOcr) { $Exp.noOcr = $true; Log "Auto-eksport nie dziala: brak rozpoznawania tekstu Windows" $false }; return }
     $fg = [DsjWin]::ForegroundPid()
     # gra na wierzchu: zapamietany proces gry albo (gdy program wystartowal przy menu) proces o nazwie gry
     if ($fg -ne $Scr.gamePid) {
         try { $pn = (Get-Process -Id $fg -ErrorAction Stop).ProcessName } catch { $pn = "" }
-        if ($pn -match 'ski|dsj') { $Scr.gamePid = $fg } else { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @(); return }
+        if ($pn -match 'ski|dsj') { $Scr.gamePid = $fg } else { Exp-Reset; return }
     }
     $lay = @(Get-Layouts)[0]
     $byColor = Results-Screen $lay
-    if (-not $byColor) {
-        # kolory ramek nie pasuja (np. inna wersja gry): co ok. 4 s sprawdzamy napis na przyciskach
-        if ($Exp.tick % 10 -ne 0) { return }
+    # ekran wynikow po kolorach: sprawdzamy co ok. 0,8 s (gracz potrafi szybko kliknac Kontynuuj); inaczej co ok. 4 s po napisie
+    if (-not $byColor -and $Exp.tick % 10 -ne 0) { return }
+    # po kliknieciu: czy gra zapisala plik? jesli nie w ciagu ok. 4 s, klikamy jeszcze raz (najwyzej 3 razy)
+    if ($Exp.handled) {
+        if ($Exp.fileSeen) { return }
+        $newf = @(Get-ChildItem -LiteralPath $folder -Filter *.txt -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Exp.clickAt.AddSeconds(-1) })
+        if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
+        if (((Get-Date) - $Exp.clickAt).TotalSeconds -lt 4) { return }
+        if ($Exp.clicks -ge 3) { Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
+        $Exp.handled = $false
+        Log "Auto-eksport: po kliknieciu nie ma nowego pliku - klikam jeszcze raz" $false
     }
-    # kazdy przycisk czytany osobno (caly pas naraz Windows czesto czytal tylko pierwszy przycisk)
-    $tb = @()
-    foreach ($bx in @(@(130, 360), @(518, 284), @(824, 330))) {
-        $bmp = Grab $lay $bx[0] 1001 $bx[1] 42
-        try { $tb += ((Ocr-Text $bmp) -replace '\s+', ' ').Trim() } finally { $bmp.Dispose() }
-    }
-    $t = ($tb -join " | ")
-    $f = Fold $t; $f2 = Fold $tb[1]
-    if ($f2 -notmatch 'ekspor|ksport|statys|tystyk|eksp') {
-        if ($byColor) { Exp-Log "ekran wynikow po kolorach, ale srodkowy przycisk to nie Eksportuj (przyciski: '$t')" }
-        else { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @() }
-        return
-    }
-    if (-not $byColor) { Exp-Log "ekran wynikow rozpoznany po napisie (kolory ramek: $($Exp.colors))" $true }
-    # tytul: "<skocznia> - Wyniki kwalifikacji / Wyniki pierwszej serii ..." = koncowe wyniki (Eksportuj aktywny);
-    # "Klasyfikacja kwalifikacji" = seria jeszcze trwa; "Klasyfikacja Pucharu Swiata" = plik niepotrzebny
+    # 1) tytul ekranu rozstrzyga: "<skocznia> - Wyniki kwalifikacji / Wyniki pierwszej serii zawodow / Wyniki koncowe zawodow" = koncowe
+    #    (Eksportuj aktywny); "Klasyfikacja kwalifikacji" = seria trwa; "Puchar Swiata Klasyfikacja" = plik niepotrzebny
     $bt = Grab $lay 20 100 1300 45
     try { $title = ((Ocr-Text $bt) -replace '\s+', ' ').Trim() } finally { $bt.Dispose() }
     $ft = Fold $title
-    if ($ft -match 'klasyfik|puchar|swiata' -and $ft -notmatch 'wynik') { Exp-Log "to nie koncowe wyniki ('$title') - czekam" $true; return }
-    # "Nastepny zawodnik: ..." nad przyciskami = seria jeszcze trwa (klasyfikacja w trakcie); eksport dopiero na koncowych wynikach
-    $bn = Grab $lay 60 958 1100 38
-    try { $nxt = Ocr-Text $bn } finally { $bn.Dispose() }
-    if ((Fold $nxt) -match 'nastepny') { Exp-Log "seria jeszcze trwa ('$nxt') - czekam na koncowe wyniki" $true; return }
-    $leftNow = "czekaj"; if ((Fold $tb[0]) -match 'ontyn|tynu|ynuuj') { $leftNow = "kontynuuj" }
-    $need = (-not $Exp.handled) -or ($Exp.left -eq "czekaj" -and $leftNow -eq "kontynuuj")
-    $Exp.left = $leftNow
-    if (-not $need) { return }
-    if ($Exp.clicks -ge 3) { Exp-Log "kliknieto juz 3 razy na tym ekranie - wiecej nie klikam" $false; return }
+    if ($ft -match 'klasyfik|puchar|swiata' -and $ft -notmatch 'wynik') {
+        if ($byColor) { Exp-Log "to nie koncowe wyniki ('$title') - czekam" $true }
+        return
+    }
+    $final = $ft -match 'wynik'
+    if (-not $final) {
+        # tytul nieczytelny: sprawdzamy srodkowy przycisk i "Nastepny zawodnik"
+        $bmp = Grab $lay 518 1001 284 42
+        try { $mid = ((Ocr-Text $bmp) -replace '\s+', ' ').Trim() } finally { $bmp.Dispose() }
+        if ((Fold $mid) -notmatch 'ekspor|ksport|statys|tystyk|eksp') {
+            if ($byColor) { Exp-Log "ekran wynikow po kolorach, ale nie widze Eksportuj (tytul: '$title', przycisk: '$mid')" }
+            else { Exp-Reset }
+            return
+        }
+        $bn = Grab $lay 60 958 1100 38
+        try { $nxt = Ocr-Text $bn } finally { $bn.Dispose() }
+        if ((Fold $nxt) -match 'nastepny') { Exp-Log "seria jeszcze trwa ('$nxt') - czekam na koncowe wyniki" $true; return }
+    } elseif (-not $byColor) {
+        $bmp = Grab $lay 518 1001 284 42
+        try { $mid = ((Ocr-Text $bmp) -replace '\s+', ' ').Trim() } finally { $bmp.Dispose() }
+        if ((Fold $mid) -notmatch 'ekspor|ksport|statys|tystyk|eksp') { return }
+    }
+    if ($title -eq $Exp.title -and $Exp.fileSeen) { return }   # ten ekran juz wyeksportowany
+    if ($Exp.clicks -ge 3) { return }
     $cx = [int](660 * $lay.sx); $cy = [int](1022 * $lay.sy)
-    [DsjWin]::Click($cx, $cy)
-    $Exp.handled = $true; $Exp.clicks = $Exp.clicks + 1
-    Log "Ekran wynikow: kliknieto Eksportuj statystyki ('$title'; przyciski: '$t')" $true
+    [DsjWin]::ClickStay($cx, $cy)
+    $Exp.handled = $true; $Exp.clicks = $Exp.clicks + 1; $Exp.clickAt = Get-Date; $Exp.fileSeen = $false; $Exp.title = $title
+    Log "Ekran wynikow: kliknieto Eksportuj statystyki ('$title')" $true
 }
+function Exp-Reset { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.title = "" }
 
 # Start skoczka: licznik w prawym gornym rogu (10.0, 9.6 ...) zatrzymuje sie, gdy skoczek rusza z belki.
 # Wtedy wysylamy belke (takze po zmianie trenera) i sile wiatru, zeby tablica policzyla odleglosc "do pokonania".

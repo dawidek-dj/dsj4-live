@@ -1,6 +1,7 @@
 {
-  "wersja": "13.12.2026-22",
+  "wersja": "13.12.2026-23",
   "opis": [
+    "Auto-eksport: klik nie przenosi już kursora z powrotem na Kontynuuj (gra brała to za Kontynuuj), sprawdza, czy plik powstał, i w razie potrzeby klika ponownie. Końcowe wyniki rozpoznaje po tytule ekranu, sprawdza co 0,8 s.",
     "Kierunek wiatru (w plecy / pod narty) widać na tablicy już na starcie i w locie, także zanim program nauczy się strzałki.",
     "Poprawka: okno programu pokazuje właściwy numer wersji (wcześniej po aktualizacji do 20 dalej było widać 19).",
     "Nakładka: nowy pasek u góry ekranu w trakcie konkursu. Pokazuje, czy kolega już skoczył w tej serii (jeszcze nie skakał / na belce / w locie), a po jego skoku odległość, notę, miejsce i różnicę punktów. Włącznik w Ustawieniach.",
