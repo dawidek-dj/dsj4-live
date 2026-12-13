@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-8";
+    const string StarterVer = "13.12.2026-9";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -63,7 +63,7 @@ static class Starter
         ExePath = Assembly.GetExecutingAssembly().Location;
         Dir = Path.GetDirectoryName(ExePath);
 
-        bool skipUpdate = false, afterSelf = false, consoleOnly = false, showFolder = false;
+        bool skipUpdate = false, afterSelf = false, consoleOnly = false, showFolder = false, settings = false;
         string folderArg = null;
         var pass = new List<string>();
         foreach (var a in args)
@@ -72,15 +72,21 @@ static class Starter
             else if (a.StartsWith("--folder=")) folderArg = a.Substring(9);
             else if (a.StartsWith("--z=")) InstalledExe = a.Substring(4);
             else if (a == "--pokaz-folder") showFolder = true;
+            else if (a == "--ustawienia") settings = true;
             else if (a == "--po-aktualizacji") afterSelf = true;
             else if (a == "--konsola") consoleOnly = true;
             else if (a.StartsWith("--galaz=")) Branch = a.Substring(8);
             else pass.Add(a);
         }
 
-        // zainstalowany instalatorem (np. w Program Files): program, ustawienia i aktualizacje trzymamy
-        // w AppData uzytkownika, wiec aktualizacja nigdy nie potrzebuje uprawnien administratora
-        if (folderArg == null && File.Exists(Path.Combine(Dir, "instalator.txt")))
+        // zainstalowany instalatorem: instalator daje uzytkownikom prawo zapisu do folderu instalacji,
+        // wiec program, ustawienia i aktualizacje leza tam. Gdy zapisu brak (stary instalator), uzywamy AppData.
+        if (folderArg == null && File.Exists(Path.Combine(Dir, "instalator.txt")) && CanWrite(Dir))
+        {
+            InstalledExe = ExePath;
+            if (showFolder) { Process.Start("explorer.exe", "\"" + Dir + "\""); return 0; }
+        }
+        else if (folderArg == null && File.Exists(Path.Combine(Dir, "instalator.txt")))
         {
             string data = DataDir();
             if (showFolder) { Directory.CreateDirectory(data); Process.Start("explorer.exe", "\"" + data + "\""); return 0; }
@@ -106,6 +112,8 @@ static class Starter
         }
         catch { }
         try { foreach (var f in Directory.GetFiles(Path.GetDirectoryName(ExePath), "*.old")) { try { File.Delete(f); } catch { } } } catch { }
+
+        if (settings) return SettingsWindow();
 
         Line("==============================================================", ConsoleColor.Cyan);
         Line(" " + AppName + " - starter " + StarterVer, ConsoleColor.Cyan);
@@ -211,7 +219,7 @@ static class Starter
         ApplyRole(cfgPath, role, admin);
         if (role == "admin") ShowInvite(cfgPath);
         if (InstalledExe == null) MakeShortcuts(); else CleanPortableShortcuts();
-        if (InstalledExe != null && role == "admin") Line(" Folder z ustawieniami: " + Dir + " (w Menu Start: \"" + AppName + " - folder ustawien\")", ConsoleColor.DarkGray);
+        if (InstalledExe != null && role == "admin") Line(" Ustawienia zmienisz w Menu Start: \"" + AppName + " - Setup\".", ConsoleColor.DarkGray);
 
         // 3. aktualizacja plikow
         if (manifest != null && tree != null)
@@ -388,6 +396,13 @@ static class Starter
             string parent = Path.GetDirectoryName(Dir);
             if (!string.IsNullOrEmpty(parent) && InstalledExe == null) roots.Add(parent);
             string best = null; DateTime bestT = DateTime.MinValue;
+            try
+            {
+                string ad = DataDir(), adc = Path.Combine(Path.Combine(ad, "program"), "ustawienia.json");
+                if (InstalledExe != null && !string.Equals(Path.GetFullPath(ad).TrimEnd('\\', '/'), Path.GetFullPath(Dir).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
+                    && File.Exists(adc) && Str(ReadJson(adc), "pokoj", "") != "") { best = ad; bestT = DateTime.MaxValue; }
+            }
+            catch { }
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var root in roots)
             {
@@ -433,6 +448,28 @@ static class Starter
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) return;
         try
         {
+            // skrot do okna Ustawienia w Menu Start
+            string menuS = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            string sl = Path.Combine(menuS, AppName + " - Setup.lnk");
+            Type ts = Type.GetTypeFromProgID("WScript.Shell");
+            if (ts != null && !string.IsNullOrEmpty(menuS))
+            {
+                object sh = Activator.CreateInstance(ts);
+                object sc2 = ts.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { sl });
+                Type st2 = sc2.GetType();
+                if (!string.Equals(Convert.ToString(st2.InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc2, null)), ExePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    st2.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc2, new object[] { ExePath });
+                    st2.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc2, new object[] { "--ustawienia" });
+                    st2.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc2, new object[] { Dir });
+                    st2.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc2, new object[] { ExePath + ",0" });
+                    st2.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc2, null);
+                }
+            }
+        }
+        catch { }
+        try
+        {
             string menu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
             string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             bool first = !File.Exists(Path.Combine(menu, AppName + ".lnk"));
@@ -459,6 +496,119 @@ static class Starter
         catch (Exception e) { Line(" (nie udalo sie zrobic skrotu: " + Short(e) + ")", ConsoleColor.DarkGray); }
     }
 
+    // ------------------------------------------------------------------ okno Ustawienia
+    static string BoardBase(Dictionary<string, object> cfg)
+    {
+        string b = Str(cfg, "tablica", "");
+        return (b == "" || b == "lokalna") ? "https://dawidek-dj.github.io/dsj4-live/" : b.TrimEnd('/') + "/";
+    }
+
+    static int SettingsWindow()
+    {
+        string cfgPath = Path.Combine(Dir, "program", "ustawienia.json");
+        Application.EnableVisualStyles();
+        if (!File.Exists(cfgPath))
+        {
+            MessageBox.Show("Najpierw uruchom program " + AppName + " i dokończ pierwsze uruchomienie.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
+        }
+        var cfg = ReadJson(cfgPath);
+        var inst = ReadJson(Path.Combine(Dir, "program", "instalacja.json"));
+        bool isAdmin = Str(inst, "rola", "") == "admin";
+
+        var f = new Form { Text = AppName + " – ustawienia", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 9.5f), ClientSize = new Size(560, 590) };
+        try { f.Icon = Icon.ExtractAssociatedIcon(InstalledExe ?? ExePath); } catch { }
+        int y = 14;
+        Func<string, TextBox> row = (label) =>
+        {
+            f.Controls.Add(new Label { Text = label, Left = 16, Top = y + 3, Width = 200 });
+            var t = new TextBox { Left = 220, Top = y, Width = 320 };
+            f.Controls.Add(t); y += 32; return t;
+        };
+        f.Controls.Add(new Label { Text = "Rola na tym komputerze: " + (isAdmin ? "ADMIN" : "gracz (admin: " + Str(cfg, "admin", "") + ")"), Left = 16, Top = y, Width = 520, Font = new Font("Segoe UI", 10f, FontStyle.Bold) });
+        y += 30;
+        var tNick = row("Twoja nazwa na tablicy:"); tNick.Text = Str(cfg, "nick", "");
+        var tJumper = row("Skoczek (dokładnie jak w grze):"); tJumper.Text = Str(cfg, "skoczek", "");
+        var tRoom = row("Pokój (kod albo link):"); tRoom.Text = Str(cfg, "pokoj", "");
+        var tComps = row("Konkursów w sezonie:"); tComps.Text = Str(cfg, "konkursy_ps", "");
+        var tStats = row("Folder Stats gry:"); tStats.Text = Str(cfg, "folder_stats", ""); tStats.Width = 230;
+        var bStats = new Button { Text = "Wybierz…", Left = 455, Top = tStats.Top - 1, Width = 85, Height = 26 };
+        bStats.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = tStats.Text }) if (d.ShowDialog(f) == DialogResult.OK) tStats.Text = d.SelectedPath; };
+        f.Controls.Add(bStats);
+        var tToken = row("Token serwera (opcjonalnie):"); tToken.Text = Str(cfg, "token", "");
+        Func<string, string, bool, CheckBox> chk = (key, label, def) =>
+        {
+            string v = Str(cfg, key, def ? "True" : "False");
+            var c = new CheckBox { Text = label, Left = 16, Top = y, Width = 520, Checked = v.ToLowerInvariant() != "false" };
+            f.Controls.Add(c); y += 26; return c;
+        };
+        y += 4;
+        var cQual = chk("kwalifikacje", "Konkursy z kwalifikacjami (pierwszy skok to kwalifikacje)", true);
+        var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
+        var cShots = chk("zrzuty", "Zrzut ekranu po skoku", true);
+        var cReplay = chk("powtorka", "Powtórka skoku (krótkie wideo)", true);
+        var tFps = row("Klatek powtórki na sekundę (4–20):"); tFps.Text = Str(cfg, "powtorka_kl_s", "12"); tFps.Width = 60;
+
+        y += 4;
+        Func<string> myLink = () =>
+        {
+            string tok = tToken.Text.Trim();
+            return BoardBase(cfg) + "?pokoj=" + Uri.EscapeDataString(CleanRoom(tRoom.Text)) + "&k=" + Str(cfg, "klucz", "") + (tok != "" ? "&token=" + Uri.EscapeDataString(tok) : "");
+        };
+        Func<string> friendLink = () =>
+        {
+            string tok = tToken.Text.Trim();
+            return BoardBase(cfg) + "?pokoj=" + Uri.EscapeDataString(CleanRoom(tRoom.Text)) + "&widz=1" + (tok != "" ? "&token=" + Uri.EscapeDataString(tok) : "");
+        };
+        var bMy = new Button { Text = "Kopiuj mój link do tablicy", Left = 16, Top = y, Width = 255, Height = 30 };
+        bMy.Click += (s, e) => { try { Clipboard.SetText(myLink()); MessageBox.Show(f, "Skopiowano. To Twój prywatny link, nie wysyłaj go nikomu.", AppName); } catch { } };
+        f.Controls.Add(bMy);
+        var bFr = new Button { Text = "Kopiuj link dla kolegi", Left = 285, Top = y, Width = 255, Height = 30 };
+        bFr.Click += (s, e) => { try { Clipboard.SetText(friendLink()); MessageBox.Show(f, "Skopiowano link dla kolegi (bez Twojego klucza).", AppName); } catch { } };
+        f.Controls.Add(bFr);
+        y += 40;
+        f.Controls.Add(new Label { Left = 16, Top = y, Width = 525, Height = 48, ForeColor = Color.DimGray,
+            Text = "Zmiany zadziałają po ponownym uruchomieniu programu. Nazwę i pokój zmieniajcie najlepiej między sezonami: wyniki są zapisane pod nazwą gracza, a pokój musi być ten sam u obu graczy." });
+        var ok = new Button { Text = "Zapisz", Left = 350, Top = f.ClientSize.Height - 46, Width = 90, Height = 32 };
+        var cancel = new Button { Text = "Anuluj", Left = 450, Top = f.ClientSize.Height - 46, Width = 90, Height = 32, DialogResult = DialogResult.Cancel };
+        f.Controls.Add(ok); f.Controls.Add(cancel); f.AcceptButton = ok; f.CancelButton = cancel;
+
+        ok.Click += (s, e) =>
+        {
+            string nick = tNick.Text.Trim(), room = CleanRoom(tRoom.Text);
+            int comps, fps;
+            if (nick == "") { MessageBox.Show(f, "Wpisz swoją nazwę na tablicy.", AppName); return; }
+            if (room == "") { MessageBox.Show(f, "Wpisz kod pokoju albo wklej link.", AppName); return; }
+            if (!int.TryParse(tComps.Text.Trim(), out comps) || comps < 0 || comps > 500) { MessageBox.Show(f, "Liczba konkursów w sezonie musi być liczbą, np. 25.", AppName); return; }
+            if (!int.TryParse(tFps.Text.Trim(), out fps) || fps < 4 || fps > 20) { MessageBox.Show(f, "Klatek na sekundę: liczba od 4 do 20.", AppName); return; }
+            string linkTok = LinkParam(tRoom.Text, "token");
+            if (!string.IsNullOrEmpty(linkTok) && tToken.Text.Trim() == "") tToken.Text = linkTok;
+            var warn = new List<string>();
+            if (nick != Str(cfg, "nick", "")) warn.Add("Zmieniasz nazwę na tablicy: wcześniejsze wyniki zostaną pod starą nazwą.");
+            if (room != Str(cfg, "pokoj", "")) warn.Add("Zmieniasz pokój: drugi gracz musi mieć ten sam pokój, a Twój link do tablicy się zmieni.");
+            if (warn.Count > 0 && MessageBox.Show(f, string.Join("\n\n", warn.ToArray()) + "\n\nZapisać?", AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            cfg["nick"] = nick;
+            cfg["skoczek"] = tJumper.Text.Trim();
+            cfg["pokoj"] = room;
+            cfg["konkursy_ps"] = comps;
+            cfg["folder_stats"] = tStats.Text.Trim().Trim('"');
+            cfg["token"] = tToken.Text.Trim();
+            cfg["kwalifikacje"] = cQual.Checked;
+            cfg["auto_eksport"] = cExport.Checked;
+            cfg["zrzuty"] = cShots.Checked;
+            cfg["powtorka"] = cReplay.Checked;
+            cfg["powtorka_kl_s"] = fps;
+            if (isAdmin) cfg["admin"] = nick;
+            try { WriteText(cfgPath, Json.Serialize(cfg)); }
+            catch (Exception ex) { MessageBox.Show(f, "Nie udało się zapisać: " + ex.Message, AppName); return; }
+            MessageBox.Show(f, "Zapisano. Uruchom program ponownie, żeby zmiany zadziałały.", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            f.DialogResult = DialogResult.OK;
+        };
+        f.ShowDialog();
+        return 0;
+    }
+
     static Dictionary<string, string> ReadPick(string path)
     {
         try
@@ -473,6 +623,12 @@ static class Starter
             return d;
         }
         catch { return null; }
+    }
+
+    static bool CanWrite(string dir)
+    {
+        try { string t = Path.Combine(dir, ".zapis-test"); File.WriteAllText(t, "x"); File.Delete(t); return true; }
+        catch { return false; }
     }
 
     static string DataDir()
@@ -491,11 +647,13 @@ static class Starter
             object shell = Activator.CreateInstance(t);
             foreach (var sf in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
             {
-                string lnk = Path.Combine(Environment.GetFolderPath(sf), AppName + ".lnk");
+                foreach (var nm in new[] { AppName + ".lnk", AppName + " - Setup.lnk" }) {
+                string lnk = Path.Combine(Environment.GetFolderPath(sf), nm);
                 if (!File.Exists(lnk)) continue;
                 object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
                 string cur = Convert.ToString(sc.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null));
                 if (!string.Equals(cur, InstalledExe, StringComparison.OrdinalIgnoreCase)) { File.Delete(lnk); Line(" Usunalem stary skrot: " + lnk, ConsoleColor.DarkGray); }
+                }
             }
         }
         catch { }
