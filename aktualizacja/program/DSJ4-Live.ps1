@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-2"     # wersja programu: tablica pokazuje ja na dole strony
+$ProgVer = "13.12.2026-14"    # wersja programu: tablica pokazuje ja na dole strony
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -210,7 +210,9 @@ function Count-Today {
 }
 function Count-Add {
     $n = (Count-Today) + 1
-    [IO.File]::WriteAllText($CountPath, (@{ d = (Get-Date -Format "yyyy-MM-dd"); n = $n } | ConvertTo-Json -Compress))
+    # blad zapisu licznika (np. brak prawa zapisu do folderu) nie moze zatrzymac wysylki ani wyslac wiadomosci drugi raz
+    try { [IO.File]::WriteAllText($CountPath, (@{ d = (Get-Date -Format "yyyy-MM-dd"); n = $n } | ConvertTo-Json -Compress)) }
+    catch { if (-not $script:countWarned) { $script:countWarned = $true; Log "Nie moge zapisac licznika wiadomosci ($CountPath): $($_.Exception.Message)" $false } }
     if ($n -eq 225 -and -not $script:cfgToken) { Log "Uwaga: dzis wyslano juz 225 wiadomosci (limit serwera to 250). Zrzuty ekranu wylaczam do jutra." $false }
 }
 
@@ -226,7 +228,7 @@ function Post-Image($cfg, [byte[]]$bytes, [string]$title) {
     $hdr = Auth-Headers $cfg
     $hdr["Filename"] = "skok.jpg"; $hdr["Title"] = $title
     Invoke-RestMethod -Uri ($cfg.serwer.TrimEnd("/") + "/" + $cfg.pokoj) -Method Put -Body $bytes -Headers $hdr -ContentType "image/jpeg" -TimeoutSec 30 | Out-Null
-    Count-Add
+    try { Count-Add } catch {}
 }
 
 function Post-Ntfy($cfg, [string]$topic, [string]$title, [string]$message) {
@@ -235,13 +237,25 @@ function Post-Ntfy($cfg, [string]$topic, [string]$title, [string]$message) {
     for ($i = 0; $i -lt 3; $i++) {
         try {
             Invoke-RestMethod -Uri ($cfg.serwer.TrimEnd("/") + "/") -Method Post -Body $bytes -Headers (Auth-Headers $cfg) -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
-            Count-Add
-            return
         } catch {
-            if ($i -eq 2) { throw }
+            if ($i -eq 2) { Log "Wysylka nie powiodla sie: $($_.Exception.Message)" $false; throw }
             Start-Sleep -Seconds (2 + 3 * $i)
+            continue
         }
+        try { Count-Add } catch {}
+        return
     }
+}
+
+# bledy, ktore wczesniej byly cicho pomijane: do dziennika, ten sam blad najwyzej raz na 5 minut
+$ErrSeen = @{}
+function Log-Err([string]$where, $err) {
+    $line = 0; try { $line = $err.InvocationInfo.ScriptLineNumber } catch {}
+    $key = $where + "|" + $err.Exception.Message
+    $now = Get-Date
+    if ($ErrSeen.ContainsKey($key) -and ($now - $ErrSeen[$key]).TotalMinutes -lt 5) { return }
+    $ErrSeen[$key] = $now
+    Log "Blad ($where, linia $line): $($err.Exception.Message)" $false
 }
 
 $KindLabel = @{ comp = "Konkurs"; qual = "Kwalifikacje"; trial = "Seria probna"; team = "Druzynowka"; standings = "Klasyfikacja" }
@@ -297,7 +311,7 @@ function Init-ScreenReader {
         Add-Type -AssemblyName System.Drawing
         $Scr.ok = $true
     } catch {
-        Write-Host " Nie udalo sie uruchomic czytnika ekranu: $($_.Exception.Message)" -ForegroundColor Yellow
+        Log "Nie udalo sie uruchomic czytnika ekranu: $($_.Exception.Message)" $false
         return
     }
     try {
@@ -309,7 +323,7 @@ function Init-ScreenReader {
             $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
         $script:OcrEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
         if ($script:OcrEngine) { $Scr.winocr = $true }
-    } catch { $Scr.winocr = $false }
+    } catch { $Scr.winocr = $false; Log "Rozpoznawanie tekstu Windows niedostepne: $($_.Exception.Message)" $false }
 }
 
 function Await($op, [Type]$type) {
@@ -832,8 +846,8 @@ function Screen-Tick($cfg) {
             if ([DsjReplay]::Running) { [DsjReplay]::Clear() }
             $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null
             $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.hill = $null
-            if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch {} }
-            try { Hill-Info $cfg } catch {}
+            if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
+            try { Hill-Info $cfg } catch { Log-Err "menu" $_ }
             return
         }
         $Scr.gamePid = [DsjWin]::ForegroundPid()      # pasek skoku widac tylko w grze: zapamietujemy jej proces
@@ -962,8 +976,9 @@ try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($hello | ConvertTo-Json -Compress) 
 if ($cfg.PSObject.Properties.Name -notcontains "odczyt_ekranu" -or $cfg.odczyt_ekranu -ne $false) { Init-ScreenReader }
 if ($Scr.ok) {
     $extra = ""; if (-not $Scr.winocr) { $extra = " (bez rozpoznawania nazwiska i nazwy skoczni)" }
-    Write-Host " Odczyt ekranu po skoku: wlaczony$extra." -ForegroundColor Green
-} else { Write-Host " Odczyt ekranu po skoku: niedostepny - dziala tylko odczyt plikow." -ForegroundColor Yellow }
+    $bits = "32-bit"; if ([Environment]::Is64BitProcess) { $bits = "64-bit" }
+    Log "Odczyt ekranu po skoku: wlaczony$extra (PowerShell $($PSVersionTable.PSVersion) $bits, folder $Here)." $true
+} else { Log "Odczyt ekranu po skoku: niedostepny - dziala tylko odczyt plikow." $false }
 
 $seen = @{}
 if (Test-Path -LiteralPath $folder) {
@@ -975,7 +990,7 @@ $tick = 0
 while ($true) {
     Start-Sleep -Milliseconds 400
     $tick++
-    if ($Scr.ok) { try { Screen-Tick $cfg } catch {} }
+    if ($Scr.ok) { try { Screen-Tick $cfg } catch { Log-Err "odczyt ekranu" $_ } }
     if ($Jmp.state -eq "idle" -and -not $Run.sent -and ((Get-Date) - $Rep.polled).TotalSeconds -ge 60) { Poll-Opts $cfg }
     if ($tick % 3 -ne 0) { continue }          # folder sprawdzamy co ok. 1,2 s
     if (-not (Test-Path -LiteralPath $folder)) {
