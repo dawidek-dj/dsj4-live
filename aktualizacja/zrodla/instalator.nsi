@@ -17,7 +17,7 @@ Unicode true
 !define EXE "Deluxe Ski Jump 4 - Live.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DSJ4Live"
 !ifndef VER
-  !define VER "13.12.2026-11"
+  !define VER "13.12.2026-12"
 !endif
 
 Name "${APP}"
@@ -46,6 +46,7 @@ VIAddVersionKey /LANG=1045 "LegalCopyright" "Dawid"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Uruchom ${APP}"
 !define MUI_FINISHPAGE_RUN_FUNCTION RunApp
+!define MUI_FINISHPAGE_TEXT "Program jest zainstalowany.$\r$\n$\r$\nPrzypięcie do paska zadań: po uruchomieniu kliknij prawym przyciskiem ikonę programu na pasku zadań i wybierz „Przypnij do paska zadań”. Windows nie pozwala instalatorom robić tego automatycznie."
 
 !insertmacro MUI_PAGE_WELCOME
 Page custom RolePage RolePageLeave
@@ -184,8 +185,6 @@ Section "Program (wymagany)" SecMain
   CreateShortcut "$INSTDIR\${APP} - Setup.lnk" "$INSTDIR\${EXE}" "--ustawienia" "$INSTDIR\${EXE}" 0
 
   SetShellVarContext all
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
-  CreateShortcut "$SMPROGRAMS\${APP} - Setup.lnk" "$INSTDIR\${EXE}" "--ustawienia" "$INSTDIR\${EXE}" 0
   Delete "$SMPROGRAMS\${APP} - folder ustawień.lnk"
 
   WriteRegStr HKLM "${UNKEY}" "DisplayName" "${APP}"
@@ -199,13 +198,20 @@ Section "Program (wymagany)" SecMain
   WriteRegDWORD HKLM "${UNKEY}" "EstimatedSize" 400
 SectionEnd
 
+Section "Skrót w Menu Start" SecStart
+  SetShellVarContext all
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  CreateShortcut "$SMPROGRAMS\${APP} - Setup.lnk" "$INSTDIR\${EXE}" "--ustawienia" "$INSTDIR\${EXE}" 0
+SectionEnd
+
 Section "Skrót na Pulpicie" SecDesktop
   SetShellVarContext all
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "Program ${APP} ze skrótem w Menu Start."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "Program ${APP}."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStart} "Skróty do programu i do okna ustawień (Setup) w Menu Start."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Skrót do programu na Pulpicie."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
