@@ -396,13 +396,15 @@ public static class DsjReplay {
   [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
   [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
   [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr d, int dx, int dy, int dw, int dh, IntPtr s, int sx, int sy, int sw, int sh, uint rop);
-  public const int FW = 384, FH = 216, COLS = 5, TOPW = 960, TOPH = 540;
+  // klatki nagrywane w 448x252 i od razu sciskane do JPEG (malo pamieci nawet przy 25 s nagrania)
+  public const int FW = 448, FH = 252, TOPW = 960, TOPH = 540;
   static readonly object L = new object();
-  static readonly List<Bitmap> frames = new List<Bitmap>();
+  static readonly List<byte[]> frames = new List<byte[]>();
   static System.Threading.Timer timer;
-  static int busy = 0, maxFrames = 40, ticks = 0, grabbed = 0, interval = 250;
+  static int busy = 0, maxFrames = 300, ticks = 0, grabbed = 0, interval = 83;
   static double sumMs = 0;
   static TimeSpan cpu0; static DateTime t0; static double cpuPct = 0, wallS = 0;
+  static ImageCodecInfo jpgCodec;
   public static string Spec = "";
 
   public static bool Running { get { return timer != null; } }
@@ -411,6 +413,15 @@ public static class DsjReplay {
   public static double CpuPct { get { return cpuPct; } }
   public static double Seconds { get { return wallS; } }
 
+  static ImageCodecInfo Jpg() {
+    if (jpgCodec == null) foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpgCodec = c;
+    return jpgCodec;
+  }
+  static byte[] ToJpeg(Bitmap b, int q) {
+    EncoderParameters ep = new EncoderParameters(1);
+    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)q);
+    using (System.IO.MemoryStream ms = new System.IO.MemoryStream()) { b.Save(ms, Jpg(), ep); return ms.ToArray(); }
+  }
   static Bitmap GrabSmall() {
     int sw = DsjWin.GetSystemMetrics(0), sh = DsjWin.GetSystemMetrics(1);
     IntPtr scr = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(scr), bmp = CreateCompatibleBitmap(scr, FW, FH);
@@ -428,14 +439,15 @@ public static class DsjReplay {
       ticks++;
       if ((DateTime.UtcNow - t0).TotalSeconds > 25) { Stop(); return; }   // bezpiecznik: najwyzej 25 s nagrywania
       System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew();
-      Bitmap b = GrabSmall();
+      byte[] jb;
+      using (Bitmap b = GrabSmall()) { jb = ToJpeg(b, 85); }
       w.Stop(); sumMs += w.Elapsed.TotalMilliseconds; grabbed++;
-      lock (L) { frames.Add(b); while (frames.Count > maxFrames) { frames[0].Dispose(); frames.RemoveAt(0); } }
+      lock (L) { frames.Add(jb); while (frames.Count > maxFrames) frames.RemoveAt(0); }
     } catch { } finally { System.Threading.Interlocked.Exchange(ref busy, 0); }
   }
   public static void Start(int intervalMs, int max) {
     Stop();
-    lock (L) { foreach (Bitmap b in frames) b.Dispose(); frames.Clear(); }
+    lock (L) { frames.Clear(); }
     maxFrames = Math.Max(4, max); interval = Math.Max(40, intervalMs); ticks = 0; grabbed = 0; sumMs = 0; cpuPct = 0; wallS = 0; Spec = "";
     cpu0 = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime; t0 = DateTime.UtcNow;
     timer = new System.Threading.Timer(Tick, null, 0, interval);
@@ -448,40 +460,57 @@ public static class DsjReplay {
     double cpu = (System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpu0).TotalSeconds;
     cpuPct = wallS > 0 ? 100.0 * cpu / wallS : 0;
   }
-  public static void Clear() { Stop(); lock (L) { foreach (Bitmap b in frames) b.Dispose(); frames.Clear(); } }
-  // top: zrzut ekranu wyniku (JPEG z ShotJpeg) albo null = zrzut teraz
+  public static void Clear() { Stop(); lock (L) { frames.Clear(); } }
+
+  // jedna proba sklejenia: klatki fw x fh, jakosc q; slow = ile pierwszych klatek (rozbieg) wzietych co druga,
+  // step = co ktora klatke brac w ogole. Wynik: JPEG i opis dla tablicy.
+  static byte[] Compose(List<byte[]> src, Bitmap tb, int fw, int fh, int q, int slow, int step, out string spec) {
+    List<int> pick = new List<int>();
+    for (int i = 0; i < src.Count; i += step) { if (i < slow && ((i / step) % 2) == 1) continue; pick.Add(i); }
+    int slowPicked = 0; foreach (int i in pick) if (i < slow) slowPicked++;
+    int n = pick.Count, cols = Math.Max(1, 1920 / fw), rows = (n + cols - 1) / cols;
+    using (Bitmap outb = new Bitmap(fw * cols, TOPH + rows * fh, PixelFormat.Format24bppRgb))
+    using (Graphics g = Graphics.FromImage(outb)) {
+      g.Clear(Color.Black);
+      g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+      if (tb != null) g.DrawImage(tb, new Rectangle(0, 0, TOPW, TOPH));
+      for (int k = 0; k < n; k++) {
+        using (System.IO.MemoryStream ms = new System.IO.MemoryStream(src[pick[k]]))
+        using (Bitmap fb = new Bitmap(ms)) {
+          g.DrawImage(fb, new Rectangle((k % cols) * fw, TOPH + (k / cols) * fh, fw, fh));
+        }
+      }
+      // pola: klatki.kolumny.szer.wys.gora.odstep_ms.klatki_rozbiegu_o_podwojnym_czasie
+      spec = n + "." + cols + "." + fw + "." + fh + "." + TOPH + "." + (interval * step) + "." + slowPicked;
+      return ToJpeg(outb, q);
+    }
+  }
+  // top: zrzut ekranu wyniku (JPEG z ShotJpeg) albo null = zrzut teraz.
+  // Caly skok (od startu z belki): przy za duzym pliku kolejno nizsza jakosc, rzadsze klatki na rozbiegu, mniejsze klatki, rzadsze klatki wszedzie.
   public static byte[] Build(byte[] top, int quality, int maxBytes) {
     Stop();
-    lock (L) {
-      int n = frames.Count;
-      if (n < 4) return null;
-      int rows = (n + COLS - 1) / COLS;
-      using (Bitmap outb = new Bitmap(FW * COLS, TOPH + rows * FH, PixelFormat.Format24bppRgb))
-      using (Graphics g = Graphics.FromImage(outb)) {
-        g.Clear(Color.Black);
-        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-        Bitmap tb = null;
-        try {
-          if (top != null) { using (System.IO.MemoryStream ms0 = new System.IO.MemoryStream(top)) { tb = new Bitmap(ms0); } }
-          else { int w = DsjWin.GetSystemMetrics(0), h = DsjWin.GetSystemMetrics(1); tb = DsjOcr.Grab(0, 0, w, h); }
-          g.DrawImage(tb, new Rectangle(0, 0, TOPW, TOPH));
-        } catch { } finally { if (tb != null) tb.Dispose(); }
-        for (int i = 0; i < n; i++) g.DrawImageUnscaled(frames[i], (i % COLS) * FW, TOPH + (i / COLS) * FH);
-        foreach (Bitmap b in frames) b.Dispose();
-        frames.Clear();
-        ImageCodecInfo jpg = null;
-        foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpg = c;
-        Spec = n + "." + COLS + "." + FW + "." + FH + "." + TOPH + "." + interval;
-        // plik musi sie zmiescic w limicie serwera: przy za duzym jakosc JPEG schodzi co 10 (najnizej 30)
-        byte[] res = null;
-        for (int q = quality; q >= 30; q -= 10) {
-          EncoderParameters ep = new EncoderParameters(1);
-          ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)q);
-          using (System.IO.MemoryStream ms = new System.IO.MemoryStream()) { outb.Save(ms, jpg, ep); res = ms.ToArray(); }
-          if (maxBytes <= 0 || res.Length <= maxBytes) break;
-        }
-        return res;
+    List<byte[]> src;
+    lock (L) { src = new List<byte[]>(frames); frames.Clear(); }
+    if (src.Count < 4) return null;
+    Bitmap tb = null;
+    try {
+      try {
+        if (top != null) { using (System.IO.MemoryStream ms0 = new System.IO.MemoryStream(top)) { tb = new Bitmap(ms0); } }
+        else { int w = DsjWin.GetSystemMetrics(0), h = DsjWin.GetSystemMetrics(1); tb = DsjOcr.Grab(0, 0, w, h); }
+      } catch { tb = null; }
+      int slow = (int)(src.Count * 0.4);
+      int[][] tries = new int[][] {
+        new int[] { FW, FH, quality, 0, 1 }, new int[] { FW, FH, quality - 15, 0, 1 },
+        new int[] { FW, FH, quality - 15, slow, 1 }, new int[] { 384, 216, quality - 15, slow, 1 },
+        new int[] { 384, 216, 45, slow, 1 }, new int[] { 384, 216, 45, 0, 2 }, new int[] { 320, 180, 40, 0, 2 }, new int[] { 320, 180, 35, 0, 3 } };
+      byte[] res = null;
+      foreach (int[] t in tries) {
+        string sp;
+        res = Compose(src, tb, t[0], t[1], Math.Max(30, t[2]), t[3], t[4], out sp);
+        Spec = sp;
+        if (maxBytes <= 0 || res.Length <= maxBytes) break;
       }
-    }
+      return res;
+    } finally { if (tb != null) tb.Dispose(); }
   }
 }
