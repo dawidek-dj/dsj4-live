@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-15";
+    const string StarterVer = "13.12.2026-18";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -125,9 +125,11 @@ static class Starter
         if (consoleOnly) return Core();
         Application.EnableVisualStyles();
         Icon ico = null; try { ico = Icon.ExtractAssociatedIcon(InstalledExe ?? ExePath); } catch { }
-        Gui = new OknoGlowne(AppName, StarterVer, ico);
+        string shownVer = StarterVer;
+        try { shownVer = Str(ReadJson(Path.Combine(Dir, "program", "instalacja.json")), "wersja", StarterVer); } catch { }
+        Gui = new OknoGlowne(AppName, shownVer, ico);
         Gui.FillSettings = (panel) => BuildSettings(panel, true);
-        Gui.Restart = () => { Gui.StopPs(); try { Process.Start(new ProcessStartInfo(InstalledExe ?? ExePath, "--bez-aktualizacji") { UseShellExecute = false }); } catch { } Gui.Close(); };
+        Gui.Restart = () => { Gui.StopPs(); try { Process.Start(new ProcessStartInfo(InstalledExe ?? ExePath, "") { UseShellExecute = false }); /* z aktualizacja */ } catch { } Gui.Close(); };
         Gui.Shown += (s2, e2) =>
         {
             var th = new Thread(() =>
@@ -282,6 +284,7 @@ static class Starter
                 if (r == 2) return 0;      // exe sie podmienil i uruchomil od nowa
                 string ver = Str(manifest, "wersja", "");
                 if (ver != "" && Str(inst, "wersja", "") != ver) { inst["wersja"] = ver; inst["rola"] = role; WriteText(instPath, Json.Serialize(inst)); }
+                if (Gui != null) Gui.SetVersion(ver);
             }
             catch (Exception e)
             {
