@@ -521,6 +521,7 @@ function Send-Jump($cfg) {
     $sig = "$(($b.dists | ForEach-Object { $_.ToString($Inv) }) -join ',')|$($b.total)"
     if ($sig -eq $LastJump.sig -and ((Get-Date) - $LastJump.t).TotalSeconds -lt 300) { Log "Ten sam skok odczytany drugi raz - pomijam" $false; return }
     $LastJump.sig = $sig; $LastJump.t = Get-Date
+    if ($Jmp.base.hill) { $GRec.hill = $Jmp.base.hill }
     $State.last = "skok|"
     $boxes = $Jmp.boxes
     $gatePts = $b.gatePtsLine; $windPts = $null
@@ -603,6 +604,33 @@ function Menu-Header($lay) {
     }
     return $true
 }
+# Rekordy skoczni z gry: na ekranie wynikow u dolu "LR: <nazwisko> <odl> m" (rekord w grze gracza) i "WR: ..." (rekord swiata).
+# Co ok. 10 s poza skokiem czytamy dolny pas ekranu; wysylamy tylko, gdy rekordy dla skoczni sie zmienily (1 wiadomosc).
+$GRec = @{ tick = 0; sent = @{}; hill = "" }
+function Game-Rec($cfg) {
+    $GRec.tick = $GRec.tick + 1
+    if ($GRec.tick % 25 -ne 0) { return }
+    if (-not $Scr.winocr -or -not $GRec.hill -or -not $Scr.gamePid) { return }
+    if ([DsjWin]::ForegroundPid() -ne $Scr.gamePid) { return }
+    $lay = @(Get-Layouts)[0]
+    $bmp = Grab $lay 60 995 1860 85
+    try { $t = Ocr-Text $bmp } finally { $bmp.Dispose() }
+    if ($t -notmatch '\b[LW]R\s*[:;.]') { return }
+    $names = @{}
+    foreach ($m in [regex]::Matches($t, '(?m)\b([LW])R\s*[:;.]?\s*([^\n]+?)(?=\s+\d{2,3}[.,]\d{2}\s*m|\s*$)')) { $names[$m.Groups[1].Value] = $m.Groups[2].Value.Trim() }
+    $ds = @([regex]::Matches($t, '(\d{2,3})[.,](\d{2})\s*m') | ForEach-Object { [double]::Parse($_.Groups[1].Value + "." + $_.Groups[2].Value, $Inv) })
+    if (-not $names.ContainsKey("L") -or $ds.Count -lt 1) { return }
+    $lr = [ordered]@{ n = $names["L"]; d = $ds[0] }
+    $wr = $null; if ($names.ContainsKey("W") -and $ds.Count -ge 2) { $wr = [ordered]@{ n = $names["W"]; d = $ds[1] } }
+    $key = $GRec.hill + "|" + $lr.n + "|" + $lr.d + "|" + $(if ($wr) { $wr.n + "|" + $wr.d })
+    if ($GRec.sent[$GRec.hill] -eq $key) { return }
+    $GRec.sent[$GRec.hill] = $key
+    if ((Count-Today) -ge ((Day-Limit $cfg) - 40)) { return }
+    $msg = [ordered]@{ v = $Version; t = "grec"; nick = $cfg.nick; hill = $GRec.hill; lr = $lr; wr = $wr; ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); adm = $cfg.admin }
+    $msg.uid = Sha1 ("grec|" + $cfg.nick + "|" + $key)
+    try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($msg | ConvertTo-Json -Compress -Depth 4); Log "Rekordy z gry ($($GRec.hill)): LR $($lr.n) $($lr.d) m$(if ($wr) { ", WR $($wr.n) $($wr.d) m" })" $true } catch {}
+}
+
 function Hill-Info($cfg) {
     $Hub.tick = $Hub.tick + 1
     if ($Hub.tick % 15 -ne 0) { return }                 # co ok. 6 s, tylko poza skokiem
@@ -890,6 +918,7 @@ function Screen-Tick($cfg) {
             $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.hill = $null
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
             try { Hill-Info $cfg } catch { Log-Err "menu" $_ }
+            try { Game-Rec $cfg } catch { Log-Err "rekordy" $_ }
             try { Results-Watch } catch {}
             return
         }
