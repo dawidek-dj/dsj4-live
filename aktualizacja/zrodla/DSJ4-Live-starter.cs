@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-10";
+    const string StarterVer = "13.12.2026-11";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -120,7 +120,7 @@ static class Starter
         Line("==============================================================", ConsoleColor.Cyan);
 
         // exe lezy luzem np. na Pulpicie: instalujemy do osobnego folderu DSJ4-Live obok
-        if (folderArg == null && !Directory.Exists(Path.Combine(Dir, "program")) && Directory.GetFileSystemEntries(Dir).Length > 4)
+        if (folderArg == null && InstalledExe == null && !File.Exists(Path.Combine(Dir, "instalator.txt")) && !Directory.Exists(Path.Combine(Dir, "program")) && Directory.GetFileSystemEntries(Dir).Length > 4)
         {
             string target = Path.Combine(Dir, "DSJ4-Live");
             Directory.CreateDirectory(target);
@@ -226,6 +226,7 @@ static class Starter
                 string pn = pick != null && pick.ContainsKey("nick") ? pick["nick"] : "", ps = pick != null && pick.ContainsKey("skoczek") ? pick["skoczek"] : "";
                 cfg["pokoj"] = room; cfg["serwer"] = "https://ntfy.sh"; cfg["nick"] = pn; cfg["skoczek"] = ps;
                 cfg["folder_stats"] = ""; cfg["admin"] = role == "admin" ? "" : admin; cfg["token"] = token ?? "";
+                int pk; if (pick != null && pick.ContainsKey("konkursy") && int.TryParse(pick["konkursy"], out pk) && pk > 0) cfg["konkursy_ps"] = pk;
                 if (!string.IsNullOrEmpty(key)) cfg["klucz"] = key;
                 WriteText(cfgPath, Json.Serialize(cfg));
             }
@@ -413,10 +414,12 @@ static class Starter
             string parent = Path.GetDirectoryName(Dir);
             if (!string.IsNullOrEmpty(parent) && InstalledExe == null) roots.Add(parent);
             string best = null; DateTime bestT = DateTime.MinValue;
+            string subDir = Path.Combine(Dir, "DSJ4-Live");
+            if (InstalledExe != null && File.Exists(Path.Combine(Path.Combine(subDir, "program"), "ustawienia.json"))) { best = subDir; bestT = DateTime.MaxValue; }
             try
             {
                 string ad = DataDir(), adc = Path.Combine(Path.Combine(ad, "program"), "ustawienia.json");
-                if (InstalledExe != null && !string.Equals(Path.GetFullPath(ad).TrimEnd('\\', '/'), Path.GetFullPath(Dir).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
+                if (best == null && InstalledExe != null && !string.Equals(Path.GetFullPath(ad).TrimEnd('\\', '/'), Path.GetFullPath(Dir).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
                     && File.Exists(adc) && Str(ReadJson(adc), "pokoj", "") != "") { best = ad; bestT = DateTime.MaxValue; }
             }
             catch { }
@@ -454,6 +457,12 @@ static class Starter
                 if (File.Exists(src) && !File.Exists(Path.Combine(dst, f))) File.Copy(src, Path.Combine(dst, f));
             }
             Line(" Znalazlem poprzednia instalacje: " + best, ConsoleColor.Green);
+            Log("przeniesiono ustawienia z " + best);
+            if (string.Equals(best, subDir, StringComparison.OrdinalIgnoreCase))     // podfolder zrobiony omylkowo przez wersje 13.12.2026-9
+            {
+                RemoveShortcutsTo(Path.Combine(subDir, AppName + ".exe"));
+                try { Directory.Delete(subDir, true); } catch { }
+            }
             Line(" Przenioslem z niej ustawienia (pokoj, nick, Twoj link do tablicy).", ConsoleColor.Green);
         }
         catch (Exception e) { Line(" (nie udalo sie przeszukac starych instalacji: " + Short(e) + ")", ConsoleColor.DarkGray); }
