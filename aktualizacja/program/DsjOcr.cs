@@ -320,6 +320,52 @@ public static class DsjWind {
     }
     System.IO.File.WriteAllText(file, sb.ToString());
   }
+  // asymetria strzalki: srodek ciezkosci jasnych pikseli wzgledem srodka jej szerokosci (-1..1).
+  // Grot jest szerszy niz trzon, wiec znak mowi, w ktora strone strzalka wskazuje; zwiazek ze znakiem
+  // przelicznika wiatru program uczy sie po kazdym skoku (wystarcza 3 zgodne skoki, nie zalezy od tla skoczni)
+  static readonly List<double> asv = new List<double>();
+  static readonly List<int> asl = new List<int>();
+  static string afile;
+  public static double Asym(Bitmap b) {
+    int w = b.Width, h = b.Height, n = 0, minx = w, maxx = -1; double sx = 0;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      Color c = b.GetPixel(x, y);
+      int mx = Math.Max(c.R, Math.Max(c.G, c.B)), mn = Math.Min(c.R, Math.Min(c.G, c.B));
+      if (mn > 110 && mx - mn < 45) { n++; sx += x; if (x < minx) minx = x; if (x > maxx) maxx = x; }
+    }
+    if (n < 30 || maxx - minx < w * 0.15) return 0;
+    double half = (maxx - minx) / 2.0, mid = (minx + maxx) / 2.0;
+    return (sx / n - mid) / half;
+  }
+  public static int AsymCount { get { return asv.Count; } }
+  public static void LoadAsym(string path) {
+    afile = path; asv.Clear(); asl.Clear();
+    if (!System.IO.File.Exists(path)) return;
+    foreach (string line in System.IO.File.ReadAllLines(path)) {
+      string[] p = line.Split(';'); if (p.Length != 2) continue;
+      asl.Add(int.Parse(p[0])); asv.Add(double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture));
+    }
+  }
+  public static void AddAsym(double a, int sign) {
+    if (sign == 0 || Math.Abs(a) < 0.06) return;
+    asv.Add(a); asl.Add(sign > 0 ? 1 : -1);
+    while (asv.Count > 200) { asv.RemoveAt(0); asl.RemoveAt(0); }
+    if (afile == null) return;
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < asv.Count; i++) sb.Append(asl[i]).Append(';').Append(asv[i].ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
+    System.IO.File.WriteAllText(afile, sb.ToString());
+  }
+  // +1 w plecy, -1 pod narty, 0 = nie wiadomo
+  public static int PredictAsym(double a) {
+    if (Math.Abs(a) < 0.06) return 0;
+    int agree = 0, all = 0;
+    for (int i = 0; i < asv.Count; i++) { all++; if (Math.Sign(asv[i]) == asl[i]) agree++; }
+    if (all < 3) return 0;
+    double r = (double)agree / all;
+    if (r >= 0.8) return Math.Sign(a);
+    if (r <= 0.2) return -Math.Sign(a);
+    return 0;
+  }
   // wynik: od -1 (pod narty) do +1 (w plecy); 0 = nie wiadomo
   public static double Predict(double[] f) {
     if (f == null || lib.Count == 0) return 0;

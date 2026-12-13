@@ -37,6 +37,14 @@ pokoju: dostaniesz go od admina (to część linku tablicy po "pokoj=").
    Gdy program źle odczyta wynik, na tablicy w danym konkursie kliknij
    "Poproś admina o poprawkę". Po zgodzie admina przy Twoim nazwisku pojawi się ✎.
 
+Nowe w wersji 13.12.2026-2
+--------------------------
+- Menu główne gry: tablica pisze "w menu głównym gry" i nie zgaduje konkursu.
+- Kierunek wiatru na starcie: program uczy się strzałki także po jej kształcie
+  (w którą stronę wskazuje grot). Po ok. 3 skokach z wiatrem tablica powinna już
+  w locie pisać "w plecy" / "pod narty". Wyuczone dane: program\wiatr_kierunek.txt.
+- Plik "Puchar Świata ... Klasyfikacja po N konkursie" jest pomijany bez błędu.
+
 Nowe w wersji 13.12.2026-1
 --------------------------
 - DSJ4-Live.exe zamiast START.bat: przy każdym uruchomieniu sprawdza na GitHubie,

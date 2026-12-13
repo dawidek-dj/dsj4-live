@@ -1,7 +1,9 @@
 {
-  "wersja": "13.12.2026-1",
+  "wersja": "13.12.2026-2",
   "opis": [
-    "Nowy starter DSJ4-Live.exe: sam sprawdza i instaluje aktualizacje przy każdym uruchomieniu."
+    "Menu główne gry rozpoznawane (tablica nie zgaduje konkursu).",
+    "Kierunek wiatru na starcie: nauka po kształcie strzałki.",
+    "Klasyfikacja Pucharu Świata pomijana bez błędu."
   ],
   "admin": "Dawid",
   "haslo_admina_sha256": "66e016e1b41af0b0a5cb227b75dbe8d64bf43d5aa9b8c39650f6149f6a93b5e1",
