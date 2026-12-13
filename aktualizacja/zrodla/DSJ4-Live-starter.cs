@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-7";
+    const string StarterVer = "13.12.2026-8";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -56,6 +56,8 @@ static class Starter
     [STAThread]
     static int Main(string[] args)
     {
+        foreach (var a in args)      // instalator sprawdza haslo admina (kod wyjscia 0 = dobre), bez okna i bez internetu
+            if (a.StartsWith("--sprawdz-haslo=")) return CheckPass(a.Substring(16), DefaultPassHash) ? 0 : 1;
         try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }   // TLS 1.2
         try { Console.Title = AppName; } catch { }
         ExePath = Assembly.GetExecutingAssembly().Location;
@@ -173,7 +175,18 @@ static class Starter
                 Fail("Pierwsza instalacja wymaga internetu. Sprawdz polaczenie i uruchom DSJ4-Live.exe jeszcze raz.");
                 return 1;
             }
-            if (!AskRole(admin, passHash, needRoom, consoleOnly, out role, out room)) { Line(" Anulowano.", ConsoleColor.Yellow); return 1; }
+            // wybor z kreatora instalatora (plik wybor.txt obok exe w Program Files)
+            var pick = InstalledExe != null ? ReadPick(Path.Combine(Path.GetDirectoryName(InstalledExe), "wybor.txt")) : null;
+            string pickRole = pick != null && pick.ContainsKey("rola") ? pick["rola"] : "";
+            if (pickRole == "admin" || pickRole == "gracz")
+            {
+                role = pickRole;
+                room = pick.ContainsKey("link") ? pick["link"] : "";
+                if (needRoom && role == "gracz" && CleanRoom(room) == "") { role = null; }
+                else Line(" Wybor z instalatora: " + (role == "admin" ? "admin" : "gracz") + ".", ConsoleColor.Green);
+            }
+            else role = null;
+            if (role == null && !AskRole(admin, passHash, needRoom, consoleOnly, out role, out room)) { Line(" Anulowano.", ConsoleColor.Yellow); return 1; }
             if (needRoom)
             {
                 token = LinkParam(room, "token");
@@ -185,7 +198,8 @@ static class Starter
             if (needRoom)
             {
                 var cfg = new Dictionary<string, object>();
-                cfg["pokoj"] = room; cfg["serwer"] = "https://ntfy.sh"; cfg["nick"] = ""; cfg["skoczek"] = "";
+                string pn = pick != null && pick.ContainsKey("nick") ? pick["nick"] : "", ps = pick != null && pick.ContainsKey("skoczek") ? pick["skoczek"] : "";
+                cfg["pokoj"] = room; cfg["serwer"] = "https://ntfy.sh"; cfg["nick"] = pn; cfg["skoczek"] = ps;
                 cfg["folder_stats"] = ""; cfg["admin"] = role == "admin" ? "" : admin; cfg["token"] = token ?? "";
                 if (!string.IsNullOrEmpty(key)) cfg["klucz"] = key;
                 WriteText(cfgPath, Json.Serialize(cfg));
@@ -443,6 +457,22 @@ static class Starter
             }
         }
         catch (Exception e) { Line(" (nie udalo sie zrobic skrotu: " + Short(e) + ")", ConsoleColor.DarkGray); }
+    }
+
+    static Dictionary<string, string> ReadPick(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var d = new Dictionary<string, string>();
+            foreach (var line in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                int i = line.IndexOf('=');
+                if (i > 0) d[line.Substring(0, i).Trim().TrimStart('\uFEFF')] = line.Substring(i + 1).Trim();
+            }
+            return d;
+        }
+        catch { return null; }
     }
 
     static string DataDir()

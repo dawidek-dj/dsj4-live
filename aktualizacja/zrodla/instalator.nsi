@@ -9,12 +9,14 @@
 
 Unicode true
 !include "MUI2.nsh"
+!include "nsDialogs.nsh"
+!include "LogicLib.nsh"
 
 !define APP "Deluxe Ski Jump 4 - Live"
 !define EXE "Deluxe Ski Jump 4 - Live.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DSJ4Live"
 !ifndef VER
-  !define VER "13.12.2026-7"
+  !define VER "13.12.2026-8"
 !endif
 
 Name "${APP}"
@@ -41,6 +43,7 @@ VIAddVersionKey /LANG=1045 "LegalCopyright" "Dawid"
 !define MUI_FINISHPAGE_RUN_FUNCTION RunApp
 
 !insertmacro MUI_PAGE_WELCOME
+Page custom RolePage RolePageLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
@@ -49,10 +52,104 @@ VIAddVersionKey /LANG=1045 "LegalCopyright" "Dawid"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Polish"
 
+Var hRGracz
+Var hRAdmin
+Var hPass
+Var hLink
+Var hLinkLbl
+Var hNick
+Var hJumper
+Var vRole
+Var vLink
+Var vNick
+Var vJumper
+
+Function .onInit
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\starter.exe" "..\DSJ4-Live.exe"
+  StrCpy $vRole "gracz"
+FunctionEnd
+
+Function RolePage
+  !insertmacro MUI_HEADER_TEXT "Kim jesteś?" "Wybór zapisze się na tym komputerze."
+  nsDialogs::Create 1018
+  Pop $0
+  ${NSD_CreateRadioButton} 0 0 100% 12u "Gracz"
+  Pop $hRGracz
+  ${NSD_CreateRadioButton} 0 14u 100% 12u "Admin (Dawid) - wymaga hasła"
+  Pop $hRAdmin
+  ${NSD_CreateLabel} 12u 30u 60u 12u "Hasło admina:"
+  Pop $0
+  ${NSD_CreatePassword} 75u 28u 150u 13u ""
+  Pop $hPass
+  ${NSD_CreateLabel} 0 50u 100% 12u "Link od admina (admin widzi go w oknie swojego programu):"
+  Pop $hLinkLbl
+  ${NSD_CreateText} 0 62u 100% 13u "$vLink"
+  Pop $hLink
+  ${NSD_CreateLabel} 0 84u 120u 12u "Twoja nazwa na tablicy:"
+  Pop $0
+  ${NSD_CreateText} 125u 82u 120u 13u "$vNick"
+  Pop $hNick
+  ${NSD_CreateLabel} 0 102u 120u 12u "Twój skoczek (jak w grze):"
+  Pop $0
+  ${NSD_CreateText} 125u 100u 120u 13u "$vJumper"
+  Pop $hJumper
+  ${NSD_CreateLabel} 0 122u 100% 20u "Nazwę i skoczka możesz zostawić puste: program zapyta o nie przy pierwszym uruchomieniu."
+  Pop $0
+  ${NSD_OnClick} $hRGracz RoleChanged
+  ${NSD_OnClick} $hRAdmin RoleChanged
+  ${If} $vRole == "admin"
+    ${NSD_Check} $hRAdmin
+  ${Else}
+    ${NSD_Check} $hRGracz
+  ${EndIf}
+  Call RoleChanged
+  nsDialogs::Show
+FunctionEnd
+
+Function RoleChanged
+  ${NSD_GetState} $hRAdmin $0
+  ${If} $0 == ${BST_CHECKED}
+    EnableWindow $hPass 1
+    ${NSD_SetText} $hLinkLbl "Masz już pokój? Wklej swój stary link tablicy (puste = nowy pokój):"
+  ${Else}
+    EnableWindow $hPass 0
+    ${NSD_SetText} $hLinkLbl "Link od admina (admin widzi go w oknie swojego programu):"
+  ${EndIf}
+FunctionEnd
+
+Function RolePageLeave
+  ${NSD_GetText} $hLink $vLink
+  ${NSD_GetText} $hNick $vNick
+  ${NSD_GetText} $hJumper $vJumper
+  ${NSD_GetState} $hRAdmin $0
+  ${If} $0 == ${BST_CHECKED}
+    ${NSD_GetText} $hPass $1
+    nsExec::ExecToStack '"$PLUGINSDIR\starter.exe" "--sprawdz-haslo=$1"'
+    Pop $2
+    Pop $3
+    ${If} $2 != "0"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Złe hasło admina. Jeśli jesteś zwykłym graczem, zaznacz „Gracz”."
+      Abort
+    ${EndIf}
+    StrCpy $vRole "admin"
+  ${Else}
+    StrCpy $vRole "gracz"
+    ${If} $vLink == ""
+      MessageBox MB_OK|MB_ICONINFORMATION "Wklej link od admina. Admin widzi go w oknie programu jako „Link dla kolegi do instalacji” albo na tablicy w panelu admina jako „Link dla widzów”."
+      Abort
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Section "Program (wymagany)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "/oname=${EXE}" "..\DSJ4-Live.exe"
+  FileOpen $0 "$INSTDIR\wybor.txt" w
+  FileWriteWord $0 0xFEFF
+  FileWriteUTF16LE $0 "rola=$vRole$\r$\nlink=$vLink$\r$\nnick=$vNick$\r$\nskoczek=$vJumper$\r$\n"
+  FileClose $0
   FileOpen $0 "$INSTDIR\instalator.txt" w
   FileWrite $0 "Zainstalowane instalatorem. Program i ustawienia: %LOCALAPPDATA%\${APP}$\r$\n"
   FileClose $0
@@ -95,6 +192,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP}.lnk"
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\instalator.txt"
+  Delete "$INSTDIR\wybor.txt"
   Delete "$INSTDIR\Odinstaluj.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNKEY}"
