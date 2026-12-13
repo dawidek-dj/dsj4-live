@@ -28,7 +28,7 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-9";
+    const string StarterVer = "13.12.2026-10";
     const string AppName = "Deluxe Ski Jump 4 - Live";
     const string Repo = "dawidek-dj/dsj4-live";
     const string DefaultAdmin = "Dawid";
@@ -165,6 +165,22 @@ static class Starter
             catch (Exception e) { Line(" Nie udalo sie podmienic startera: " + Short(e), ConsoleColor.Yellow); }
         }
 
+        // stary exe bez instalatora (np. stary skrot na Pulpicie), a program jest juz zainstalowany: uruchamiamy zainstalowany
+        if (InstalledExe == null && folderArg == null)
+        {
+            string inst2 = FindInstalledExe();
+            if (inst2 != null && !string.Equals(Path.GetFullPath(inst2), Path.GetFullPath(ExePath), StringComparison.OrdinalIgnoreCase))
+            {
+                Line(" Program jest zainstalowany w: " + Path.GetDirectoryName(inst2), ConsoleColor.Green);
+                Line(" Uruchamiam zainstalowana wersje. Ten stary plik i jego folder mozesz usunac.", ConsoleColor.Green);
+                RemoveShortcutsTo(ExePath);
+                var rest2 = new List<string>();
+                foreach (var a in args) if (a != "--po-aktualizacji") rest2.Add(a);
+                Process.Start(new ProcessStartInfo(inst2, JoinArgs(rest2.ToArray())) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(inst2) });
+                return 0;
+            }
+        }
+
         string admin = Str(manifest, "admin", DefaultAdmin);
         string passHash = Str(manifest, "haslo_admina_sha256", DefaultPassHash);
 
@@ -184,7 +200,8 @@ static class Starter
                 return 1;
             }
             // wybor z kreatora instalatora (plik wybor.txt obok exe w Program Files)
-            var pick = InstalledExe != null ? ReadPick(Path.Combine(Path.GetDirectoryName(InstalledExe), "wybor.txt")) : null;
+            var pick = ReadPick(Path.Combine(Path.GetDirectoryName(InstalledExe ?? ExePath), "wybor.txt"));
+            Log("pierwsze uruchomienie: exe=" + ExePath + " zainstalowany=" + (InstalledExe ?? "-") + " folder=" + Dir + " wybor=" + (pick == null ? "brak" : (pick.ContainsKey("rola") ? pick["rola"] : "?")));
             string pickRole = pick != null && pick.ContainsKey("rola") ? pick["rola"] : "";
             if (pickRole == "admin" || pickRole == "gracz")
             {
@@ -623,6 +640,58 @@ static class Starter
             return d;
         }
         catch { return null; }
+    }
+
+    static string FindInstalledExe()
+    {
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
+        foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry32, Microsoft.Win32.RegistryView.Registry64 })
+        {
+            try
+            {
+                using (var hk = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, view))
+                using (var k = hk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DSJ4Live"))
+                {
+                    if (k == null) continue;
+                    string loc = Convert.ToString(k.GetValue("InstallLocation"));
+                    if (string.IsNullOrEmpty(loc)) continue;
+                    string exe = Path.Combine(loc, AppName + ".exe");
+                    if (File.Exists(exe)) return exe;
+                }
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    static void RemoveShortcutsTo(string target)
+    {
+        try
+        {
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            if (t == null) return;
+            object shell = Activator.CreateInstance(t);
+            foreach (var sf in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+                foreach (var nm in new[] { AppName + ".lnk", AppName + " - Setup.lnk" })
+                {
+                    string lnk = Path.Combine(Environment.GetFolderPath(sf), nm);
+                    if (!File.Exists(lnk)) continue;
+                    object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+                    string cur = Convert.ToString(sc.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null));
+                    if (string.Equals(cur, target, StringComparison.OrdinalIgnoreCase)) File.Delete(lnk);
+                }
+        }
+        catch { }
+    }
+
+    static void Log(string msg)
+    {
+        try
+        {
+            string d = Path.Combine(Dir, "program"); Directory.CreateDirectory(d);
+            File.AppendAllText(Path.Combine(d, "dziennik-startera.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + StarterVer + " " + msg + "\r\n", new UTF8Encoding(false));
+        }
+        catch { }
     }
 
     static bool CanWrite(string dir)
