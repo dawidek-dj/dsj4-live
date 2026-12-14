@@ -211,6 +211,8 @@ tr.sel td{background:var(--hl)}
 .chart svg{display:block;width:100%;height:auto;overflow:visible}
 .chart .gl{stroke:var(--line);stroke-width:1}.chart .ax{fill:var(--mut);font-size:10px}
 .chart .el{fill:var(--ink);font-size:11px;font-weight:700}.chart .mk{stroke:var(--card);stroke-width:2}
+.chart .zl{stroke:var(--mut);stroke-width:1}.chart .wh{cursor:pointer}.chart .wh:hover{fill:var(--alt);fill-opacity:.5}
+.wbh{margin:0 2px 8px;font-size:15px}.wbs{display:grid;gap:2px;font-size:13px;color:var(--mut)}.wbs b{color:var(--ink)}
 .chart .xh{stroke:var(--mut);stroke-width:1;stroke-dasharray:3 3}
 .tip{position:absolute;top:6px;width:150px;background:var(--ink);color:var(--card);border-radius:8px;padding:6px 8px;font-size:13px;display:grid;gap:2px;pointer-events:none}
 .tip small{opacity:.75}
@@ -226,6 +228,9 @@ tr.sel td{background:var(--hl)}
 .pf dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:14px}.pf dt{color:var(--mut)}.pf dd{margin:0;font-weight:700;text-align:right}
 .fm{display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:4px;font-size:12px;font-weight:800;margin-left:2px;color:#fff}.fm.W{background:#2bb673}.fm.L{background:#e30613}.fm.R{background:#8a96a3}
 .arch{display:grid;gap:8px}.ar{background:var(--card);border-radius:12px;padding:10px 12px;display:grid;gap:6px;border-left:6px solid var(--line)}.ar.done{border-left-color:var(--gold)}
+.arsearch{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;background:var(--card);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.arsearch label{display:grid;gap:2px;font-size:13px;font-weight:700;color:var(--mut);flex:1 1 140px}.arsearch label:first-child{flex:2 1 220px}
+.arsearch input{width:100%;min-height:40px;font-size:15px}
 .ar .arh{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}.ar .arh b{font-size:17px}
 .cal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
 .cl{background:var(--card);border-radius:10px;padding:8px 10px;display:grid;gap:2px;border-left:5px solid var(--line);font-size:14px;min-height:64px}
@@ -318,7 +323,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="13.12.2026-31";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="14.12.2026-1";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -1385,12 +1390,15 @@ function sumHTML(S,nicks){const X=seasonSum(S,nicks);if(!X)return `<p class="leg
     R.note&&`Najwyższa nota: <b>${f1(R.note.t)}</b> – ${esc(R.note.n)} (${where2(R.note.c)}, ${esc(hillName(R.note.c.hill))})`,
     R.ser&&`Najlepsza seria: <b>${f1(R.ser.pts)} pkt</b> – ${esc(R.ser.n)} (${where2(R.ser.c)}, ${R.ser.s}. seria)`,
     hh&&hh.n&&`Najdłuższa seria wygranych: ${esc(pair[0])} ${hh.bestA}, ${esc(pair[1])} ${hh.bestB}`].filter(Boolean);
-  const pbanner=si.done?`<div class="beat" style="border-left-color:var(--gold)"><b>Sezon ${si.s} zakończony${si.champ?`, mistrz: ${esc(si.champ)}`:""}</b><span>Zrób plakat na koniec sezonu (przycisk „Plakat sezonu” niżej) i wyślij go znajomym.</span></div>`:"";
+  const pbanner=si.done?`<div class="beat" style="border-left-color:var(--gold)"><b>Sezon ${si.s} zakończony${si.champ?`, mistrz: ${esc(si.champ)}`:""}</b><span>Jednym kliknięciem zrobisz plakat z mistrzem, najlepszymi skokami, bilansem i rekordami.</span><div class="rowb"><button type="button" class="plain go" data-poster="${si.s}">Zrób plakat sezonu</button></div></div>`:"";
+  const TOP=bestJumps(si.list,3),WB=windBal(si.list,st.order),wr=luckRank(WB.per,st.order);
   return pbanner+`<div class="sum"><div class="sumh"><span>SEZON ${si.s}${si.done?" · ZAKOŃCZONY":""}</span><b>${head}</b>${fl&&lead&&fl!==lead&&st.F[fl]>st.F[lead]?`<span>W punktach FIS prowadzi ${esc(fl)}</span>`:""}</div>
     <table><thead><tr><th>Msc</th><th class="l">Zawodnik</th><th>Wygrane</th><th>Pkt</th><th>FIS</th></tr></thead><tbody>${st.order.map((n,i)=>`<tr${i===0?' class="lead"':""}><td class="rk num">${plOf(st,n)}.</td><td class="l nm">${esc(n)}${meTag(n)}</td><td class="num">${st.W[n]}</td><td class="pts num">${fp(st.P[n])}</td><td class="num">${st.F[n]}</td></tr>`).join("")}</tbody></table>
     <ul class="recs">${recs.map(r=>`<li>${r}</li>`).join("")}</ul>
+    ${TOP.length?`<div class="cap" style="margin-top:6px">NAJLEPSZE SKOKI (względem HS skoczni)</div><table><tbody>${TOP.map((x,i)=>`<tr class="click" data-c="${esc(x.c.id)}"><td class="rk num">${i+1}.</td><td class="l nm">${esc(x.n)}${meTag(x.n)}<small>${where2(x.c)} · ${esc(hillName(x.c.hill))} · ${phase(x.s)}</small></td><td class="num">${fd(x.d)} m${x.hs?`<small>${Math.round(x.d/x.hs*100)}% HS</small>`:""}</td></tr>`).join("")}</tbody></table>`:""}
+    ${wr.length?`<ul class="recs"><li>Bilans wiatru: ${wr.map(n=>`<b>${esc(n)}</b> ${sg(WB.per[n].net)||"0.0"} pkt (${luckWord(WB.per[n].net)})`).join(" · ")}${WB.flips.length?` · wiatr zmienił zwycięzcę ${WB.flips.length}×`:""}</li></ul>`:""}
     ${ach.length?`<p class="legend">Osiągnięcia zdobyte w tym sezonie: ${ach.map(x=>`<b>${esc(x.n)}</b> – ${esc(x.a.t)}`).join(", ")}</p>`:""}
-    <div class="rowb"><button type="button" class="plain go" id="sumimg" data-s="${si.s}">Zapisz podsumowanie jako obraz</button><button type="button" class="plain go" id="poster" data-s="${si.s}">Plakat sezonu</button><button type="button" class="plain" id="sumcsv" data-s="${si.s}">Eksport do Excela</button><button type="button" class="plain" id="sumpdf" data-s="${si.s}">Raport do druku / PDF</button></div>
+    <div class="rowb" style="flex-wrap:wrap"><button type="button" class="plain go" data-poster="${si.s}">Plakat sezonu (jeden klik)</button><button type="button" class="plain" id="sumimg" data-s="${si.s}">Podsumowanie jako obraz</button><button type="button" class="plain" id="sumcsv" data-s="${si.s}">Eksport do Excela</button><button type="button" class="plain" id="sumpdf" data-s="${si.s}">Raport do druku / PDF</button></div>
     <span class="legend" style="margin:0">Excel: plik CSV otwiera się w Excelu. PDF: w oknie drukowania wybierz „Zapisz jako PDF”.</span></div>`}
 function sumImage(s,nicks){const X=seasonSum(s,nicks);if(!X)return;const {si,st,R,ach,hh,pair}=X;
   const cv=document.createElement("canvas");cv.width=1080;cv.height=1350;const g=cv.getContext("2d");const F=w=>`${w} 'Roboto Condensed', system-ui, sans-serif`;
@@ -1420,6 +1428,56 @@ const luckWord=v=>v<=-0.5?"szczęście":v>=0.5?"pech":"neutralnie";
 function luckGauge(v,cnt){if(v==null)return `<span class="legend" style="margin:0">brak danych o wietrze</span>`;
   const w=Math.min(50,Math.abs(v)/Math.max(10,Math.abs(v))*50);
   return `<div class="lg2"><span>szczęście</span><div class="tr"><i style="${v<0?"right:50%;background:#2bb673":"left:50%;background:#e30613"};width:${w}%"></i></div><span>pech</span></div><b class="num">${sg(v)} pkt · ${luckWord(v)}</b>${cnt?` <small class="legend">(${cnt} skoków)</small>`:""}`}
+// ---------- bilans wiatru w sezonie: ile punktów wiatr dodał (w plecy), ile odjął (pod narty), bilans po każdym konkursie
+// i konkursy, w których punkty za wiatr zmieniły zwycięzcę
+function windBal(list,ns){const per={};for(const n of ns)per[n]={plus:0,minus:0,np:0,nm:0,cnt:0,net:null};
+  const comps=[];
+  for(const c of list){const w={};let any=false;
+    for(const n of ns){const P=c.p[n];if(!P)continue;let s=null;
+      for(const a of [P.qual,...Object.values(P.s)]){const v=a&&a.j&&a.j.wind_pts;if(v==null)continue;s=(s||0)+v;const X=per[n];X.cnt++;if(v>0){X.plus+=v;X.np++}else if(v<0){X.minus+=v;X.nm++}}
+      if(s!=null){w[n]=s;any=true}}
+    if(any)comps.push({c,w})}
+  for(const n of ns){const X=per[n];if(X.cnt)X.net=X.plus+X.minus}
+  // zwycięzca bez punktów za wiatr (tylko serie konkursu, obaj z tą samą liczbą serii i z wiatrem przy każdym skoku)
+  const flips=[];
+  for(const c of list){if(!c.decided||!c.winner||c.winner==="=")continue;const win=c.winner;
+    for(const o of ns){if(o===win)continue;const A=c.p[win],B=c.p[o];if(!A||!B||!A.max||A.max!==B.max||A.total==null||B.total==null)continue;
+      const ws=P=>{let s=0;for(let k=1;k<=P.max;k++){const v=P.s[k]?.j?.wind_pts;if(v==null)return null;s+=v}return s};
+      const wa=ws(A),wb=ws(B);if(wa==null||wb==null)continue;const m=A.total-B.total;
+      if(m>0&&m-(wa-wb)<0)flips.push({c,win,o,m,diff:wa-wb})}}
+  return {per,comps,flips}}
+const luckRank=(per,ns)=>ns.filter(n=>per[n].net!=null).sort((a,b)=>per[a].net-per[b].net);
+function windBalHTML(list,nicks,S){const ns=nicks.filter(Boolean);const B=windBal(list,ns);
+  const has=ns.filter(n=>B.per[n].cnt);
+  if(!has.length)return `<div class="cap">BILANS WIATRU · ${scopeName(S).toUpperCase()}</div><p class="legend">Bilans wiatru pojawi się po pierwszym skoku z odczytaną ramką „Wiatr”.</p>`;
+  const R=luckRank(B.per,ns);
+  const head=R.length>1&&B.per[R[0]].net!==B.per[R.at(-1)].net?`<p class="wbh">Najwięcej szczęścia z wiatrem: <b>${esc(R[0])}</b> (${sg(B.per[R[0]].net)} pkt) · najwięcej pecha: <b>${esc(R.at(-1))}</b> (${sg(B.per[R.at(-1)].net)} pkt)</p>`:"";
+  const cards=`<div class="ach">${ns.map(n=>{const X=B.per[n];return `<div class="ac got wb" style="border-left-color:${PCOL(n)}"><b>${esc(n)}</b>${luckGauge(X.net,X.cnt)}
+    ${X.cnt?`<span class="wbs"><span>w plecy dodał <b class="num">${sg(X.plus)||"0.0"}</b> <small>(${X.np}×)</small></span><span>pod narty odjął <b class="num">${sg(X.minus)||"0.0"}</b> <small>(${X.nm}×)</small></span></span>`:""}</div>`}).join("")}</div>`;
+  // wykres: bilans narastająco po konkursach
+  let chart="";const cs=B.comps;
+  if(cs.length>=2){const ser=has.map(n=>{let acc=0,seen=false;return {n,v:cs.map(x=>{if(x.w[n]!=null){acc+=x.w[n];seen=true}return seen?Math.round(acc*10)/10:null})}});
+    const vals=ser.flatMap(s=>s.v).filter(v=>v!=null).concat([0]);const T=niceTicks(Math.min(...vals),Math.max(...vals),4);const lo=T[0],hi=T.at(-1);
+    const W=360,H=190,L=38,Rr=84,TP=10,Bt=26,pw=W-L-Rr,ph=H-TP-Bt;
+    const X=i=>L+(cs.length===1?pw/2:i*pw/(cs.length-1)),Y=v=>TP+ph-(v-lo)/(hi-lo||1)*ph;
+    const grid=T.map(t=>`<line x1="${L}" x2="${W-Rr}" y1="${Y(t)}" y2="${Y(t)}" class="${t===0?"zl":"gl"}"/><text x="${L-6}" y="${Y(t)+4}" class="ax" text-anchor="end">${t>0?"+"+t:t}</text>`).join("");
+    const step=Math.max(1,Math.ceil(cs.length/8));
+    const xl=cs.map((x,i)=>i%step===0||i===cs.length-1?`<text x="${X(i)}" y="${H-8}" class="ax" text-anchor="middle">${sAll(S)&&multiS()?`S${x.c.season}·`:""}${x.c.sn}</text>`:"").join("");
+    const lines=ser.map(s=>{let d="",pen=false;s.v.forEach((v,i)=>{if(v==null){pen=false;return}d+=`${pen?"L":"M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)} `;pen=true});
+      return `<path d="${d}" fill="none" style="stroke:${PCOL(s.n)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${s.v.map((v,i)=>v==null?"":`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="4" style="fill:${PCOL(s.n)}" class="mk"/>`).join("")}`}).join("");
+    const ends=ser.map(s=>{let i=s.v.length-1;while(i>=0&&s.v[i]==null)i--;return i<0?null:{n:s.n,x:X(i),y:Y(s.v[i]),v:s.v[i]}}).filter(Boolean).sort((a,b)=>a.y-b.y);
+    for(let i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<14)ends[i].y=ends[i-1].y+14;
+    const lab=ends.map(e=>`<text x="${e.x+8}" y="${e.y+4}" class="el">${esc(e.n.length>9?e.n.slice(0,8)+"…":e.n)} ${sg(e.v)||"0.0"}</text>`).join("");
+    // pas pod każdym konkursem: najechanie / dotknięcie pokazuje wiatr w tym konkursie
+    const hw=pw/Math.max(1,cs.length-1);
+    const hit=cs.map((x,i)=>`<rect x="${(X(i)-hw/2).toFixed(1)}" y="0" width="${hw.toFixed(1)}" height="${H}" fill="transparent" class="wh" data-c="${esc(x.c.id)}"><title>${esc(where2(x.c))} · ${esc(hillName(x.c.hill))}
+${has.map(n=>`${n}: ${x.w[n]==null?"–":sg(x.w[n])||"0.0"} pkt (razem ${ser.find(s=>s.n===n).v[i]==null?"–":sg(ser.find(s=>s.n===n).v[i])||"0.0"})`).join("\n")}</title></rect>`).join("");
+    chart=`<div class="lg">${has.map(n=>`<span><i class="dot" style="background:${PCOL(n)}"></i>${esc(n)}</span>`).join("")}<span class="legend" style="margin:0">bilans narastająco po kolejnych konkursach · poniżej zera = szczęście</span></div>
+      <div class="chart wchart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Bilans punktów za wiatr narastająco w kolejnych konkursach">${grid}${xl}${lines}${lab}${hit}</svg></div>
+      <details class="tv"><summary>Pokaż jako tabelę</summary><table><thead><tr><th>K</th><th class="l">Skocznia</th>${has.map(n=>`<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${cs.map(x=>`<tr class="click" data-c="${esc(x.c.id)}"><td class="rk num">${where2(x.c)}</td><td class="l">${esc(hillName(x.c.hill))}</td>${has.map(n=>`<td class="num">${x.w[n]==null?"–":sg(x.w[n])||"0.0"}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`}
+  const fl=B.flips.length?`<div class="cap">KONKURSY, KTÓRE PRZECHYLIŁ WIATR</div><table><tbody>${B.flips.slice().reverse().slice(0,8).map(f=>`<tr class="click" data-c="${esc(f.c.id)}"><td class="rk num">${where2(f.c)}</td><td class="l nm">${esc(hillName(f.c.hill))}<small>wygrał ${esc(f.win)} o ${f1(f.m)} pkt, ale za wiatr dostał o ${f1(f.diff)} pkt więcej niż ${esc(f.o)}</small></td><td class="num">bez wiatru<small>wygrałby ${esc(f.o)}</small></td></tr>`).join("")}</tbody></table>`:"";
+  return `<div class="cap">BILANS WIATRU · ${scopeName(S).toUpperCase()}</div>${head}${cards}${chart}${fl}
+    <p class="legend">Liczą się punkty z ramki „Wiatr” przy każdym skoku. Wiatr w plecy: gra dodaje punkty, ale skok jest krótszy (pech). Wiatr pod narty: gra odejmuje punkty, ale skok jest dłuższy (szczęście). Bilans poniżej zera = więcej szczęścia.</p>`}
 // ---------- mapa wiatru: gra pokazuje jeden wiatr (siła na starcie + strzałka), więc na profilu skoczni
 // rysujemy wiatr każdego skoku w tym konkursie (start i punkty z ramki), a pod spodem historię skoczni
 function windMap(C,nicks){const ev=[];
@@ -1503,9 +1561,8 @@ function wgHTML(list,nicks,S){const ns=nicks.filter(Boolean);if(!ns.length)retur
   </tbody></table>`;
   const dec=J.filter(x=>coachOf(x.j)).sort((a,b)=>b.j.ts-a.j.ts).slice(0,8);
   const dl=dec.length?`<div class="cap">OSTATNIE DECYZJE TRENERA</div><table><tbody>${dec.map(x=>`<tr class="click" data-c="${esc(x.c.id)}"><td class="rk num">${where2(x.c)}</td><td class="l nm">${esc(x.n)}<small>${esc(hillName(x.c.hill))} · ${phase(x.s)}</small></td><td class="num">${x.j.gate_start} → ${x.j.gate}<small>${x.j.gate_pts>0?`bonus ${sg(x.j.gate_pts)}`:"bez bonusu (poniżej 95% HS)"}</small></td></tr>`).join("")}</tbody></table>`:"";
-  const luck=`<div class="cap">WSKAŹNIK SZCZĘŚCIA (${scopeName(S).toUpperCase()})</div><div class="ach">${ns.map(n=>{const my=J.filter(x=>x.n===n);return `<div class="ac got" style="border-left-color:${PCOL(n)}"><b>${esc(n)}</b>${luckGauge(luckSum(my),my.filter(x=>x.j.wind_pts!=null).length)}</div>`}).join("")}</div>
-    <p class="legend">Minus = korzystny wiatr pod narty (szczęście), plus = wiatr w plecy (pech). To suma punktów z ramki „Wiatr”.</p>`;
-  return luck+`<p class="legend">Punkty za wiatr: plus = wiatr w plecy (gra dodaje punkty), minus = wiatr pod narty. Liczą się skoki odczytane z ekranu.</p>`+tbl+dl}
+  const luck=windBalHTML(list,nicks,S);
+  return luck+tbl+dl}
 
 // ---------- profil gracza: flaga, awatar, liczby ze wszystkich sezonów
 const FLAGS=[["","bez flagi"],["PL","Polska"],["NO","Norwegia"],["DE","Niemcy"],["AT","Austria"],["SI","Słowenia"],["JP","Japonia"],["FI","Finlandia"],["CH","Szwajcaria"],["CZ","Czechy"],["SK","Słowacja"],["IT","Włochy"],["FR","Francja"],["US","USA"],["CA","Kanada"],["RU","Rosja"],["UA","Ukraina"],["KZ","Kazachstan"],["EE","Estonia"],["SE","Szwecja"],["GB","Wielka Brytania"]];
@@ -1539,11 +1596,41 @@ function profHTML(nicks){const ns=nicks.filter(Boolean);if(!ns.length)return `<p
       <div class="rowb"><button class="plain go" type="submit">Zapisz profil</button></div></form>`})():"";
   return `<p class="legend">Liczby ze wszystkich sezonów. W formie: W wygrana, P porażka, R remis.</p><div class="prof">${cards}</div>${mine}`}
 // ---------- archiwum sezonów: zwycięzcy i tabele wszystkich sezonów
+// ---------- archiwum sesji: konkursy pogrupowane w wieczory gry (sesja = jeden dzień, liczony od 6:00),
+// z wyszukiwarką po skoczni i dacie; niżej sezony
+let ARQ="",ARF="",ART="",ARN=10;
+const dayKey=t=>{const d=new Date((t-6*3600)*1000),p=x=>String(x).padStart(2,"0");return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
+function sessionsOf(list){const by={},ord=[];for(const c of list){if(!c.t0||(c.prov&&c.hill===NEWHILL))continue;const k=dayKey(c.t0);if(!by[k]){by[k]={k,list:[]};ord.push(k)}by[k].list.push(c)}
+  return ord.sort().reverse().map(k=>by[k])}
+function archMatch(c){if(ARQ){const q=fold(ARQ).trim(),h=fold(hillName(c.hill)+" "+c.hill+" hs"+(hsC(c)||""));if(q&&!q.split(/\s+/).every(w=>h.includes(w)))return false}
+  const k=dayKey(c.t0);if(ARF&&k<ARF)return false;if(ART&&k>ART)return false;return true}
+function archRes(){const all=sessionsOf(D.list);if(!all.length)return `<p class="legend">Archiwum pojawi się po pierwszym konkursie.</p>`;
+  const S=all.map(x=>({...x,hit:x.list.filter(archMatch)})).filter(x=>x.hit.length);const flt=ARQ||ARF||ART;
+  const nC=S.reduce((a,x)=>a+x.hit.length,0);
+  let h=`<p class="legend" style="margin:0 2px 6px">${flt?`Znaleziono ${nC} ${nC===1?"konkurs":(nC%10>=2&&nC%10<=4&&(nC%100<10||nC%100>=20))?"konkursy":"konkursów"} w ${S.length} ${S.length===1?"sesji":"sesjach"}.`:`${all.length} ${all.length===1?"sesja":(all.length%10>=2&&all.length%10<=4&&(all.length%100<10||all.length%100>=20))?"sesje":"sesji"}, od najnowszej. Kliknij konkurs, żeby go otworzyć.`}</p>`;
+  if(!S.length)return h+`<p class="legend">Nic nie pasuje. Zmień skocznię albo daty.</p>`;
+  const tm=t=>new Date(t*1000).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"});
+  h+=`<div class="arch">${S.slice(0,flt?50:ARN).map(x=>{const d=new Date(x.k+"T12:00:00");const L=x.hit;
+    const W={};for(const c of x.list)if(c.winner&&c.winner!=="=")W[c.winner]=(W[c.winner]||0)+1;
+    const se=[...new Set(x.list.map(c=>c.season))];
+    const t0=Math.min(...x.list.map(c=>c.t0)),t1=Math.max(...x.list.map(c=>Math.max(c.t0,...Object.values(c.v).map(v=>v.t1||0))));
+    return `<div class="ar"><div class="arh"><b>${d.toLocaleDateString("pl-PL",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</b><span>${tm(t0)}–${tm(t1)} · ${x.list.length} konk.${multiS()?` · sezon ${se.join(", ")}`:""}</span></div>
+      ${Object.keys(W).length?`<span class="legend" style="margin:0">Wygrane tego dnia: ${Object.entries(W).sort((a,b)=>b[1]-a[1]).map(([n,k])=>`<b>${esc(n)}</b> ${k}`).join(" · ")}</span>`:""}
+      <table><tbody>${L.map(c=>{const ns=Object.keys(c.p);const best=allJumps([c],true).reduce((m,j)=>!m||j.d>m.d?j:m,null);
+        return `<tr class="click" data-c="${esc(c.id)}"><td class="rk num">${where2(c)}</td><td class="l nm">${esc(hillName(c.hill))}<small>${tm(c.t0)} · ${ns.map(esc).join(", ")}</small></td><td class="num">${c.winner&&c.winner!=="="?`🏆 ${esc(c.winner)}`:c.winner==="="?"remis":"–"}<small>${best?`najdłuższy ${fd(best.d)} m`:""}</small></td></tr>`}).join("")}</tbody></table></div>`}).join("")}</div>`;
+  if(!flt&&S.length>ARN)h+=`<div class="rowb"><button type="button" class="plain" id="armore">Pokaż starsze sesje (${S.length-ARN})</button></div>`;
+  return h}
 function archHTML(nicks){const SI=seasonInfo();if(!SI.length)return `<p class="legend">Archiwum pojawi się po pierwszym konkursie.</p>`;
-  return `<p class="legend">Wszystkie sezony od najnowszego. „Otwórz” przełącza tablicę na ten sezon.</p><div class="arch">${SI.slice().reverse().map(si=>{const R=records(si.list);const st=si.st;
-    return `<div class="ar${si.done?" done":""}"><div class="arh"><b>Sezon ${si.s}</b><span>${si.done?(si.champ?`🏆 Mistrz: <b>${esc(si.champ)}</b>`:"remis w klasyfikacji"):"w trakcie"} · ${si.list.length} konk.</span><button type="button" class="plain" data-arch="${si.s}">Otwórz</button></div>
+  const hills=[...new Set(D.list.map(c=>hillName(c.hill)).filter(h=>h&&h!==NEWHILL))].sort((a,b)=>a.localeCompare(b,"pl"));
+  const days=sessionsOf(D.list).map(x=>x.k);
+  const form=`<div class="arsearch"><label>Skocznia<input id="arq" type="search" list="arhills" placeholder="np. Zakopane albo 140" value="${esc(ARQ)}" autocomplete="off"></label>
+    <label>Od<input id="arf" type="date" value="${esc(ARF)}" min="${days.at(-1)||""}" max="${days[0]||""}"></label><label>Do<input id="art" type="date" value="${esc(ART)}" min="${days.at(-1)||""}" max="${days[0]||""}"></label>
+    ${ARQ||ARF||ART?`<button type="button" class="plain" id="arclr">Wyczyść</button>`:""}<datalist id="arhills">${hills.map(h=>`<option value="${esc(h)}">`).join("")}</datalist></div>`;
+  const seasons=`<div class="cap">SEZONY</div><div class="arch">${SI.slice().reverse().map(si=>{const R=records(si.list);const st=si.st;
+    return `<div class="ar${si.done?" done":""}"><div class="arh"><b>Sezon ${si.s}</b><span>${si.done?(si.champ?`🏆 Mistrz: <b>${esc(si.champ)}</b>`:"remis w klasyfikacji"):"w trakcie"} · ${si.list.length} konk.</span><span class="rowb" style="margin:0"><button type="button" class="plain" data-poster="${si.s}">Plakat</button><button type="button" class="plain" data-arch="${si.s}">Otwórz</button></span></div>
       <table><thead><tr><th>Msc</th><th class="l">Zawodnik</th><th>Wygrane</th><th>Pkt</th><th>FIS</th></tr></thead><tbody>${st.order.map(n=>`<tr><td class="rk num">${plOf(st,n)}.</td><td class="l nm">${flagOf(n)} ${esc(n)}</td><td class="num">${st.W[n]}</td><td class="pts num">${fp(st.P[n])}</td><td class="num">${st.F[n]}</td></tr>`).join("")}</tbody></table>
-      ${R.longest?`<span class="legend" style="margin:0">Najdłuższy skok: ${fd(R.longest.d)} m – ${esc(R.longest.n)} (${esc(hillName(R.longest.c.hill))})${R.note?` · najwyższa nota ${f1(R.note.t)} – ${esc(R.note.n)}`:""}</span>`:""}</div>`}).join("")}</div>`}
+      ${R.longest?`<span class="legend" style="margin:0">Najdłuższy skok: ${fd(R.longest.d)} m – ${esc(R.longest.n)} (${esc(hillName(R.longest.c.hill))})${R.note?` · najwyższa nota ${f1(R.note.t)} – ${esc(R.note.n)}`:""}</span>`:""}</div>`}).join("")}</div>`;
+  return `<div class="cap" style="margin-top:4px">ARCHIWUM SESJI</div>${form}<div id="archres">${archRes()}</div>${seasons}`}
 // ---------- porównanie sezonów: punkty FIS narastająco po konkursie (każdy sezon jedną linią) i skocznie między sezonami
 let CMPN=null,CMPH=null;
 const SCOL=i=>["#257de0","#f47230","#00b894","#e0a800","#9b59b6","#e30613","#14408f","#7f8c8d"][i%8];
@@ -1581,34 +1668,60 @@ function pbStats(n,list){const best={};let cur=0,max=0,cnt=0;const per={};
     if(best[k]!=null){if(m>best[k]+0.001){cur++;max=Math.max(max,cur);if(list.includes(c)){cnt++;per[c.id]=true}}else cur=0}
     best[k]=Math.max(best[k]??0,m)}
   return {cur,max,cnt,per}}
-// ---------- plakat na koniec sezonu: mistrz, podium i najlepsze liczby na jednym obrazku
+// ---------- plakat na koniec sezonu (jeden klik): mistrz, podium, najlepsze skoki, bilans i rekordy na jednym obrazku 1080×1920
+// najlepsze skoki: odległość względem HS skoczni (żeby 135 m na HS140 było lepsze niż 140 m na mamucie)
+function bestJumps(list,k){return allJumps(list,true).map(x=>{const hs=hsC(x.c);return {...x,hs,r:hs?x.d/hs:x.d/1000}}).sort((a,b)=>b.r-a.r||b.d-a.d).slice(0,k)}
 function posterImage(S,nicks){const SI=seasonInfo();const si=SI.find(x=>x.s===S);if(!si)return;const ns=nicks.filter(Boolean);
-  const st=standingsOf(si.list,ns),R=records(si.list),J=allJumps(si.list);
-  const cv=document.createElement("canvas");cv.width=1080;cv.height=1350;const g=cv.getContext("2d");const F=w=>`${w} 'Roboto Condensed', system-ui, sans-serif`;
-  const bg=g.createLinearGradient(0,0,0,1350);bg.addColorStop(0,"#071d4d");bg.addColorStop(.6,"#0a2d6e");bg.addColorStop(1,"#14408f");g.fillStyle=bg;g.fillRect(0,0,1080,1350);
-  // śnieg i skocznia w tle
-  g.fillStyle="rgba(255,255,255,.06)";g.beginPath();g.moveTo(0,520);g.quadraticCurveTo(300,560,1080,900);g.lineTo(1080,1350);g.lineTo(0,1350);g.fill();
-  g.fillStyle="#e30613";g.fillRect(0,0,1080,16);
-  g.textAlign="center";g.fillStyle="#b9cde3";g.font=F("700 36px");g.fillText("DSJ4 LIVE",540,80);
-  g.fillStyle="#fff";g.font=F("800 84px");g.fillText(`SEZON ${si.s}`,540,170);
-  g.fillStyle="#9fc0ea";g.font=F("600 34px");g.fillText(`${si.list.length} konkursów${si.done?"":" · sezon w trakcie"}`,540,220);
+  const st=standingsOf(si.list,ns),R=records(si.list),WB=windBal(si.list,ns),TOP=bestJumps(si.list,3);
+  const WD=1080,HT=1920;const cv=document.createElement("canvas");cv.width=WD;cv.height=HT;const g=cv.getContext("2d");const F=w=>`${w} 'Roboto Condensed', system-ui, sans-serif`;
+  const bg=g.createLinearGradient(0,0,0,HT);bg.addColorStop(0,"#071d4d");bg.addColorStop(.5,"#0a2d6e");bg.addColorStop(1,"#14408f");g.fillStyle=bg;g.fillRect(0,0,WD,HT);
+  // śnieg i zeskok w tle
+  g.fillStyle="rgba(255,255,255,.05)";g.beginPath();g.moveTo(0,560);g.quadraticCurveTo(320,600,WD,980);g.lineTo(WD,HT);g.lineTo(0,HT);g.fill();
+  g.fillStyle="#e30613";g.fillRect(0,0,WD,16);
+  const fit=(t,w)=>{t=String(t);while(g.measureText(t).width>w&&t.length>4)t=t.slice(0,-2)+"…";return t};
+  g.textAlign="center";g.fillStyle="#b9cde3";g.font=F("700 36px");g.fillText("DSJ4 LIVE · PODSUMOWANIE",540,84);
+  g.fillStyle="#fff";g.font=F("800 96px");g.fillText(`SEZON ${si.s}`,540,184);
+  const d0=si.list[0]?.t0,d1=si.last?.t0,dt=t=>new Date(t*1000).toLocaleDateString("pl-PL",{day:"numeric",month:"short"});
+  g.fillStyle="#9fc0ea";g.font=F("600 34px");g.fillText(`${si.list.length} konkursów${si.done?"":" · sezon w trakcie"}${d0?` · ${dt(d0)}${d1&&dt(d1)!==dt(d0)?" – "+dt(d1):""}`:""}`,540,238);
   const champ=si.champ||(si.done?null:st.order[0]);
-  g.fillStyle="#e0a800";g.font=F("800 40px");g.fillText(si.done?(si.champ?"MISTRZ SEZONU":"REMIS W KLASYFIKACJI"):"PROWADZI",540,300);
-  if(champ){g.fillStyle="#fff";g.font=F("800 120px");g.fillText(((flagOf(champ)?flagOf(champ)+" ":"")+champ).toUpperCase().slice(0,16),540,420)}
+  g.fillStyle="#e0a800";g.font=F("800 40px");g.fillText(si.done?(si.champ?"MISTRZ SEZONU":"REMIS W KLASYFIKACJI"):"PROWADZI",540,320);
+  if(champ){g.fillStyle="#fff";g.font=F("800 120px");g.fillText(fit(((flagOf(champ)?flagOf(champ)+" ":"")+champ).toUpperCase(),960),540,440)}
   // podium
-  const pod=st.order.slice(0,3),hs=[260,190,140],xs=[540,250,830],cols=["#e0a800","#c0c7cf","#c47a3a"];
-  pod.forEach((n,i)=>{const h=hs[i],x=xs[i],y=830-h;g.fillStyle=cols[i];g.fillRect(x-130,y,260,h);g.fillStyle="#1a1300";g.font=F("800 90px");g.fillText(String(plOf(st,n)),x,y+100);
-    g.fillStyle="#fff";g.font=F("800 46px");g.fillText(n.slice(0,12),x,y-60);g.font=F("600 32px");g.fillStyle="#d6e3f0";g.fillText(`${fp(st.P[n])} pkt · FIS ${st.F[n]}`,x,y-18)});
-  // najlepsze liczby
+  const pod=st.order.slice(0,3),hs=[230,165,120],xs=pod.length===2?[680,400]:[540,250,830],cols=["#e0a800","#c0c7cf","#c47a3a"],base=800;
+  pod.forEach((n,i)=>{const h=hs[i],x=xs[i],y=base-h;g.fillStyle=cols[i];g.fillRect(x-130,y,260,h);g.fillStyle="#1a1300";g.font=F("800 84px");g.fillText(String(plOf(st,n)),x,y+92);
+    g.fillStyle="#fff";g.font=F("800 46px");g.fillText(fit(n,270),x,y-60);g.font=F("600 32px");g.fillStyle="#d6e3f0";g.fillText(`${fp(st.P[n])} pkt · FIS ${st.F[n]}`,x,y-18)});
+  g.textAlign="left";let y=base+76;
+  const sec=t=>{g.fillStyle="#7ed321";g.font=F("800 30px");g.fillText(t,80,y);g.fillStyle="rgba(255,255,255,.18)";g.fillRect(80,y+14,920,2);y+=58};
+  // najlepsze skoki
+  if(TOP.length){sec("NAJLEPSZE SKOKI");TOP.forEach((x,i)=>{g.fillStyle="rgba(255,255,255,.08)";g.fillRect(80,y-44,920,70);
+    g.fillStyle="#e0a800";g.font=F("800 44px");g.fillText(`${i+1}.`,100,y+6);g.fillStyle="#fff";g.font=F("800 44px");g.fillText(`${fd(x.d)} m`,170,y+6);
+    g.font=F("600 32px");g.fillStyle="#d6e3f0";g.fillText(fit(`${x.n} · ${hillName(x.c.hill)}${x.hs&&!/HS\s?\d/i.test(hillName(x.c.hill))?" HS"+x.hs:""}`,480),370,y+4);
+    if(x.hs){g.textAlign="right";g.fillStyle="#9fc0ea";g.font=F("700 28px");g.fillText(`${Math.round(x.d/x.hs*100)}% HS`,980,y+4);g.textAlign="left"}y+=80});y+=10}
+  // bilans: pojedynek dwóch graczy i wiatr
+  const P=pairs(ns),hh=P.length?h2h(si.list,...P[0]):null;
+  const wr=ns.filter(n=>WB.per[n].net!=null);
+  if((hh&&hh.n)||wr.length){sec("BILANS");
+    if(hh&&hh.n){const [a,b]=P[0];g.textAlign="center";g.fillStyle="#fff";g.font=F("800 64px");g.fillText(`${hh.w} : ${hh.l}`,540,y+20);
+      g.font=F("700 40px");g.textAlign="right";g.fillText(fit(a,320),400,y+12);g.textAlign="left";g.fillText(fit(b,320),680,y+12);
+      g.textAlign="center";g.font=F("600 28px");g.fillStyle="#9fc0ea";g.fillText(`wygrane konkursy${hh.d?` · remisy ${hh.d}`:""} · wygrane serie ${hh.sw} : ${hh.sl}`,540,y+62);g.textAlign="left";y+=120}
+    if(wr.length){g.fillStyle="#d6e3f0";g.font=F("700 30px");g.fillText("WIATR (punkty z ramki „Wiatr”)",80,y);y+=52;
+      for(const n of luckRank(WB.per,wr).slice(0,4)){const X=WB.per[n],v=X.net,w=Math.min(1,Math.abs(v)/Math.max(10,...wr.map(m=>Math.abs(WB.per[m].net))))*170;
+        g.fillStyle="#fff";g.font=F("700 36px");g.fillText(fit(n,250),80,y);
+        g.fillStyle="rgba(255,255,255,.15)";g.fillRect(300,y-22,340,16);g.fillStyle="#fff";g.fillRect(469,y-28,2,28);
+        g.fillStyle=v<0?"#2bb673":"#ff5a5f";if(v<0)g.fillRect(470-w,y-22,w,16);else g.fillRect(470,y-22,w,16);
+        g.font=F("700 34px");g.fillStyle="#fff";g.fillText(`${sg(v)||"0.0"} pkt`,670,y);g.textAlign="right";g.font=F("600 26px");g.fillStyle="#9fc0ea";g.fillText(luckWord(v),1000,y);g.textAlign="left";y+=58}
+      g.font=F("600 24px");g.fillStyle="#9fc0ea";g.fillText("zielone = szczęście (wiatr pod narty), czerwone = pech (wiatr w plecy)",80,y-10);y+=46}}
+  // rekordy
   const lines=[];
   if(R.longest)lines.push(["NAJDŁUŻSZY SKOK",`${fd(R.longest.d)} m – ${R.longest.n} (${hillName(R.longest.c.hill)})`]);
-  if(R.note)lines.push(["NAJWYŻSZA NOTA",`${f1(R.note.t)} – ${R.note.n}`]);
-  const wm=ns.slice().sort((a,b)=>(st.W[b]||0)-(st.W[a]||0))[0];if(wm&&ns.filter(n=>(st.W[n]||0)===(st.W[wm]||0)).length===1)lines.push(["NAJWIĘCEJ WYGRANYCH",`${wm}: ${st.W[wm]||0}`]);
+  if(R.note)lines.push(["NAJWYŻSZA NOTA",`${f1(R.note.t)} – ${R.note.n} (${hillName(R.note.c.hill)})`]);
+  if(R.ser)lines.push(["NAJLEPSZA SERIA",`${f1(R.ser.pts)} pkt – ${R.ser.n}`]);
+  const wm=ns.slice().sort((a,b)=>(st.W[b]||0)-(st.W[a]||0))[0];if(wm&&st.W[wm]&&ns.filter(n=>(st.W[n]||0)===(st.W[wm]||0)).length===1)lines.push(["NAJWIĘCEJ WYGRANYCH",`${wm}: ${st.W[wm]||0}`]);
   const pbs=ns.map(n=>({n,c:pbStats(n,si.list).cnt})).sort((a,b)=>b.c-a.c)[0];if(pbs&&pbs.c)lines.push(["REKORDY ŻYCIOWE",`${pbs.n}: ${pbs.c}×`]);
-  const lk=ns.map(n=>({n,v:luckSum(J.filter(x=>x.n===n))})).filter(x=>x.v!=null).sort((a,b)=>a.v-b.v)[0];if(lk)lines.push(["NAJWIĘKSZE SZCZĘŚCIE Z WIATREM",`${lk.n}: ${sg(lk.v)} pkt`]);
-  g.textAlign="left";let y=900;const fit=(t,w)=>{while(g.measureText(t).width>w&&t.length>4)t=t.slice(0,-2)+"…";return t};
-  for(const [a,b] of lines.slice(0,5)){g.fillStyle="#7ed321";g.font=F("800 28px");g.fillText(a,80,y);g.fillStyle="#fff";g.font=F("700 42px");g.fillText(fit(b,920),80,y+46);y+=90}
-  g.fillStyle="#5b7aa8";g.font=F("600 26px");g.textAlign="center";g.fillText(new Date().toLocaleDateString("pl-PL"),540,1325);
+  // rekordy w dwóch kolumnach
+  if(lines.length&&y<HT-200){sec("REKORDY SEZONU");
+    lines.forEach(([a,b],i)=>{const x=i%2?560:80,yy=y+Math.floor(i/2)*84;if(yy>HT-110)return;g.fillStyle="#9fc0ea";g.font=F("700 24px");g.fillText(a,x,yy);g.fillStyle="#fff";g.font=F("700 32px");g.fillText(fit(b,440),x,yy+38)})}
+  g.fillStyle="#5b7aa8";g.font=F("600 26px");g.textAlign="center";g.fillText(`dsj4-live · ${new Date().toLocaleDateString("pl-PL")}`,540,HT-34);
   cv.toBlob(async b=>{if(!b)return;const name=`DSJ4-plakat-sezon-${si.s}.png`;const f=new File([b],name,{type:"image/png"});
     try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:`DSJ4 – sezon ${si.s}`});return}}catch(e){if(e&&e.name==="AbortError")return}
     const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)},"image/png")}
@@ -1674,7 +1787,10 @@ function renderStats(nicks){const {S,list}=scopeList();
   else if(STAB==="osiag")h=achHTML(nicks,S);
   else h=sumHTML(S,nicks);
   if(STAB==="rekordy")h+=fallHTML(list,nicks,S);
-  $("stats").innerHTML=h}
+  // pole wyszukiwania w archiwum nie może tracić kursora, gdy tablica się odświeża
+  const ae=document.activeElement,fid=ae&&$("stats").contains(ae)&&ae.id?ae.id:null;let sp=null;try{sp=fid?[ae.selectionStart,ae.selectionEnd]:null}catch(e){}
+  $("stats").innerHTML=h;
+  if(fid&&$(fid)){$(fid).focus();try{if(sp&&sp[0]!=null)$(fid).setSelectionRange(...sp)}catch(e){}}}
 
 function go(id){if(!id)return;sel=id;follow=id===currentId();userTab=false;editing=null;render();scrollTo({top:0,behavior:"smooth"})}
 $("prev").addEventListener("click",()=>{const i=D.list.findIndex(c=>c.id===sel);if(i>0)go(D.list[i-1].id)});
@@ -1684,18 +1800,24 @@ $("seasons").addEventListener("click",e=>{const b=e.target.closest("[data-se]");
 $("stabs").addEventListener("click",e=>{const b=e.target.closest("[data-st]");if(!b)return;STAB=b.dataset.st;render()});
 $("stats").addEventListener("click",e=>{const fm=e.target.closest("[data-fm]");if(fm){FMODE=fm.dataset.fm;render();return}
   const cn=e.target.closest("[data-cmpn]");if(cn){CMPN=cn.dataset.cmpn;render();return}
+  if(e.target.id==="arclr"){ARQ=ARF=ART="";render();return}
+  if(e.target.id==="armore"){ARN+=10;render();return}
   const ab=e.target.closest("[data-arch]");if(ab){SEAS=+ab.dataset.arch;STAB="sezon";render();return}
-  if(e.target.id==="poster"){posterImage(+e.target.dataset.s,allNicks());return}
+  const pb=e.target.closest("[data-poster]");if(pb){posterImage(+pb.dataset.poster,allNicks());return}
   if(e.target.id==="sumcsv"){exportCSV(+e.target.dataset.s,allNicks());return}
   if(e.target.id==="sumpdf"){exportPDF(+e.target.dataset.s,allNicks());return}
   const cl=e.target.closest(".cl[data-c]");if(cl){go(cl.dataset.c);return}
   if(e.target.id==="sumimg"){sumImage(+e.target.dataset.s,[...new Set([...results,...jumps].map(x=>x.nick))]);return}
-  const ch=e.target.closest(".chart");if(ch){chartHover(e,ch);return}
+  const wh=e.target.closest(".wh[data-c]");if(wh){go(wh.dataset.c);return}
+  const ch=e.target.closest(".chart:not(.wchart)");if(ch){chartHover(e,ch);return}
   const r=e.target.closest("tr[data-c]");if(r)go(r.dataset.c)});
-$("stats").addEventListener("change",e=>{if(e.target.id==="cmph"){CMPH=e.target.value;render()}});
+$("stats").addEventListener("change",e=>{if(e.target.id==="cmph"){CMPH=e.target.value;render()}
+  if(e.target.id==="arf"||e.target.id==="art"){if(e.target.id==="arf")ARF=e.target.value;else ART=e.target.value;render()}});
+$("stats").addEventListener("input",e=>{if(e.target.id==="arq"){ARQ=e.target.value;const b=$("archres");if(b)b.innerHTML=archRes();
+  const c=$("arclr");if(!c&&ARQ)render();else if(c&&!ARQ&&!ARF&&!ART)render()}});
 $("stats").addEventListener("submit",e=>{if(e.target.id!=="profform")return;e.preventDefault();
   const img=$("pimg").value.trim();pub({t:"prof",nick:ME,by:ME,flag:$("pflag").value,emoji:$("pemoji").value,img:/^https:\/\//.test(img)?img.slice(0,300):""})});
-$("stats").addEventListener("pointermove",e=>{const ch=e.target.closest(".chart");if(ch)chartHover(e,ch)});
+$("stats").addEventListener("pointermove",e=>{const ch=e.target.closest(".chart:not(.wchart)");if(ch)chartHover(e,ch)});
 $("stats").addEventListener("pointerleave",e=>{if(e.target.classList&&e.target.classList.contains("chart"))chartLeave()},true);
 $("comps").addEventListener("click",e=>{const r=e.target.closest("tr[data-c]");if(r)go(r.dataset.c)});
 $("ticker").addEventListener("click",e=>{if(e.target.closest("a"))return;const r=e.target.closest("tr[data-c]");if(r)go(r.dataset.c)});
