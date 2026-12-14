@@ -48,6 +48,7 @@ public static class DsjWin {
     using (System.Drawing.Bitmap full = DsjOcr.Grab(0, 0, w, h))
     using (System.Drawing.Bitmap small = new System.Drawing.Bitmap(full, new System.Drawing.Size(w / 2, h / 2)))
     using (System.IO.MemoryStream ms = new System.IO.MemoryStream()) {
+      if (DsjOcr.Lost) throw new InvalidOperationException("ekran chwilowo niedostepny: " + DsjOcr.LastError);
       System.Drawing.Imaging.ImageCodecInfo jpg = null;
       foreach (System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpg = c;
       System.Drawing.Imaging.EncoderParameters ep = new System.Drawing.Imaging.EncoderParameters(1);
@@ -158,10 +159,49 @@ public static class DsjOcr {
     }
   }
 
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int dx, int dy, int w, int h, IntPtr s, int sx, int sy, uint rop);
+  [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr proc, uint flags);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+
+  // Stan kopiowania ekranu. Windows odbiera programom dostep do ekranu, gdy pokazuje inny pulpit
+  // (blokada, okno UAC "Czy zezwolic...", Ctrl+Alt+Del, wygaszacz) albo gdy gra przelacza tryb ekranu.
+  // Wtedy CopyFromScreen rzuca "Nieprawidlowe dojscie". Zamiast bledu: druga proba przez GetDC/BitBlt,
+  // a gdy i ta sie nie uda, czarny obraz i flaga Lost (program czeka i sam wznawia odczyt).
+  public static volatile bool Lost = false;
+  public static int LostCount = 0;
+  public static string LastError = "";
+  public static int GdiHandles() { try { return (int)GetGuiResources(GetCurrentProcess(), 0); } catch { return -1; } }
+
+  static bool BlitFromScreen(Bitmap b, int x, int y) {
+    IntPtr scr = GetDC(IntPtr.Zero);
+    if (scr == IntPtr.Zero) return false;
+    try {
+      using (Graphics g = Graphics.FromImage(b)) {
+        IntPtr hdc = g.GetHdc();
+        try { return BitBlt(hdc, 0, 0, b.Width, b.Height, scr, x, y, 0x00CC0020 | 0x40000000); }
+        finally { g.ReleaseHdc(hdc); }
+      }
+    } finally { ReleaseDC(IntPtr.Zero, scr); }
+  }
+
+  // Zrzut fragmentu ekranu; nigdy nie rzuca wyjatku przy utracie ekranu (patrz Lost).
   public static Bitmap Grab(int x, int y, int w, int h) {
     Bitmap b = new Bitmap(Math.Max(1, w), Math.Max(1, h));
-    using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(b.Width, b.Height)); }
-    return b;
+    try {
+      using (Graphics g = Graphics.FromImage(b)) { g.CopyFromScreen(x, y, 0, 0, new Size(b.Width, b.Height)); }
+      Lost = false;
+      return b;
+    } catch (Exception e1) {
+      LastError = e1.Message;
+      try { if (BlitFromScreen(b, x, y)) { Lost = false; return b; } } catch (Exception e2) { LastError = e1.Message + " / " + e2.Message; }
+      // czarny obraz zamiast wyjatku: odczyty po prostu nic nie znajda
+      try { using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.Black); } } catch { }
+      if (!Lost) LostCount++;
+      Lost = true;
+      return b;
+    }
   }
 
   public static bool[,] Mask(Bitmap b) {
@@ -504,8 +544,9 @@ public static class DsjReplay {
     Bitmap tb = null;
     try {
       try {
-        if (top != null) { using (System.IO.MemoryStream ms0 = new System.IO.MemoryStream(top)) { tb = new Bitmap(ms0); } }
-        else { int w = DsjWin.GetSystemMetrics(0), h = DsjWin.GetSystemMetrics(1); tb = DsjOcr.Grab(0, 0, w, h); }
+        // kopia obrazu: Bitmap z MemoryStream wymaga otwartego strumienia az do konca uzycia
+        if (top != null) { using (System.IO.MemoryStream ms0 = new System.IO.MemoryStream(top)) using (Bitmap t0b = new Bitmap(ms0)) { tb = new Bitmap(t0b); } }
+        else { int w = DsjWin.GetSystemMetrics(0), h = DsjWin.GetSystemMetrics(1); tb = DsjOcr.Grab(0, 0, w, h); if (DsjOcr.Lost) { tb.Dispose(); tb = null; } }
       } catch { tb = null; }
       int slow = (int)(src.Count * 0.4);
       int[][] tries = new int[][] {
