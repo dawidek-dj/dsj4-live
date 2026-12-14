@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "13.12.2026-23"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-1"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -525,7 +525,7 @@ function Send-Jump($cfg) {
     if ($sig -eq $LastJump.sig -and ((Get-Date) - $LastJump.t).TotalSeconds -lt 300) { Log "Ten sam skok odczytany drugi raz - pomijam" $false; return }
     $LastJump.sig = $sig; $LastJump.t = Get-Date
     if ($Jmp.base.hill) { $GRec.hill = $Jmp.base.hill }
-    if (-not $Run.started) { Log "Ten skok bez wiadomosci 'na belce/start': odliczanie widziane: $([bool]$Run.seen), nazwisko odczytane na belce: '$($Run.nameTxt)' (w ustawieniach: '$($cfg.skoczek)')" $false }
+    if (-not $Run.started) { Log "Ten skok bez wiadomosci 'na belce/start': odliczanie widziane: $([bool]$Run.seen), licznik: [$($Run.hist -join ' ')], nazwisko odczytane na belce: '$($Run.nameTxt)' (w ustawieniach: '$($cfg.skoczek)')" $false }
     $State.last = "skok|"
     $boxes = $Jmp.boxes
     $gatePts = $b.gatePtsLine; $windPts = $null
@@ -727,8 +727,11 @@ function Auto-Export($cfg) {
     # ekran wynikow po kolorach: sprawdzamy co ok. 0,8 s (gracz potrafi szybko kliknac Kontynuuj); inaczej co ok. 4 s po napisie
     if (-not $byColor -and $Exp.tick % 10 -ne 0) { return }
     # po kliknieciu: czy gra zapisala plik? jesli nie w ciagu ok. 4 s, klikamy jeszcze raz (najwyzej 3 razy)
-    if ($Exp.handled) {
-        if ($Exp.fileSeen) { return }
+    if ($Exp.handled -and $Exp.fileSeen) {
+        # ten ekran juz wyeksportowany; co ok. 4 s sprawdzamy nizej tytul: inny tytul = nowy ekran wynikow
+        # (wczesniej program po pierwszym eksporcie juz nigdy nie klikal, az do zmiany okna)
+        if ($Exp.tick % 10 -ne 0) { return }
+    } elseif ($Exp.handled) {
         $newf = @(Get-ChildItem -LiteralPath $folder -Filter *.txt -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Exp.clickAt.AddSeconds(-1) })
         if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
         if (((Get-Date) - $Exp.clickAt).TotalSeconds -lt 4) { return }
@@ -764,6 +767,10 @@ function Auto-Export($cfg) {
         if ((Fold $mid) -notmatch 'ekspor|ksport|statys|tystyk|eksp') { return }
     }
     if ($title -eq $Exp.title -and $Exp.fileSeen) { return }   # ten ekran juz wyeksportowany
+    if ($Exp.title -and $title -ne $Exp.title) {
+        # nowy ekran wynikow (np. po kwalifikacjach wyniki serii albo koncowe): od nowa
+        $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.handled = $false
+    }
     if ($Exp.clicks -ge 3) { return }
     $cx = [int](660 * $lay.sx); $cy = [int](1022 * $lay.sy)
     [DsjWin]::ClickStay($cx, $cy)
@@ -774,7 +781,7 @@ function Exp-Reset { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Ex
 
 # Start skoczka: licznik w prawym gornym rogu (10.0, 9.6 ...) zatrzymuje sie, gdy skoczek rusza z belki.
 # Wtedy wysylamy belke (takze po zmianie trenera) i sile wiatru, zeby tablica policzyla odleglosc "do pokonania".
-$Run = @{ prev = $null; same = 0; sent = $false; f = $null; a = 0; frozen = $null; seen = $false; mine = $false; hill = $null; lastGate = $null; ticks = 0 }
+$Run = @{ prev = $null; same = 0; sent = $false; f = $null; a = 0; frozen = $null; seen = $false; mine = $false; hill = $null; lastGate = $null; ticks = 0; hist = @(); nameTxt = "" }
 # stan gracza dla tablicy: menu -> belka (odliczanie) -> lot (wiadomosc run) -> skok (wiadomosc jump)
 # wysylany tylko przy zmianie, zeby nie zuzywac dziennego limitu wiadomosci
 $State = @{ last = "" }
@@ -849,6 +856,8 @@ function Run-Watch($cfg, $lay) {
     if ($Jmp.state -ne "idle") { return }
     $t = ReadNum $lay 1780 18 105 24
     $m = [regex]::Match($t, '(\d{1,2}\.\d)\s*$')
+    # ostatnie odczyty licznika do dziennika, gdy skok przejdzie bez startu
+    $Run.hist += @($(if ($m.Success) { $m.Groups[1].Value } else { "-" })); if ($Run.hist.Count -gt 8) { $Run.hist = @($Run.hist[-8..-1]) }
     if (-not $m.Success) { $Run.prev = $null; $Run.same = 0; return }
     $v = [double]::Parse($m.Groups[1].Value, $Inv)
     if ($Run.sent) {
@@ -863,10 +872,11 @@ function Run-Watch($cfg, $lay) {
         $Run.prev = $v
         return
     }
-    if ($null -ne $Run.prev -and $v -eq $Run.prev -and $v -lt 10.0 -and $v -gt 0) { $Run.same = $Run.same + 1 } else { $Run.same = 0 }
+    if ($null -ne $Run.prev -and $v -eq $Run.prev -and $v -le 10.0 -and $v -gt 0) { $Run.same = $Run.same + 1 } else { $Run.same = 0 }
     # odliczanie leci (wartosc maleje): skoczek siedzi na belce; raz na odliczanie sprawdzamy, czy to my
     if (-not $Run.seen -and $null -ne $Run.prev -and $v -lt $Run.prev) {
         $Run.seen = $true
+        if ($Exp.fileSeen) { Exp-Reset }
         $mine = $true
         if ($Scr.winocr) { $bn0 = Grab $lay 125 1013 560 44; try { $Run.nameTxt = Ocr-Text $bn0; $mine = Is-MyName $Run.nameTxt $cfg.skoczek } finally { $bn0.Dispose() } }
         $Run.mine = $mine; $Run.ticks = 0
@@ -886,7 +896,10 @@ function Run-Watch($cfg, $lay) {
         if ($Run.ticks % 2 -eq 0) { $g2 = Read-GateLine $lay; if ($null -ne $g2.gate -and $g2.gate -ne $Run.lastGate) { Send-OnBar $cfg $lay } }
     }
     $Run.prev = $v
-    if ($Run.same -lt 2) { return }
+    # zamrozony licznik = start. Start od razu po siadnieciu na belce zamraza go na 10.0 (wtedy odliczania
+    # w ogole nie widac): dla 10.0 czekamy dluzej (ok. 2 s), bo przez chwile przed odliczaniem tez stoi 10.0
+    $need = 2; if ($v -ge 10.0) { $need = 4 }
+    if ($Run.same -lt $need) { return }
     $Run.sent = $true; $Run.frozen = $v
     if ($Scr.winocr) {                                   # tylko wlasne skoki (nie zawodnikow komputera)
         $bn = Grab $lay 125 1013 560 44
@@ -938,15 +951,41 @@ function Results-Watch {
 
 # Wyladowanie = na pasku pojawia sie nowa odleglosc (w 1. serii pierwsza, w 2. serii druga).
 # Liczbe odleglosci zapamietujemy w chwili, gdy pasek sie pojawia (na rozbiegu), i czekamy na jej wzrost.
+# Utrata ekranu: Windows na chwile nie daje kopiowac ekranu (blokada, okno UAC, Ctrl+Alt+Del, wygaszacz,
+# zmiana trybu ekranu gry). Czytnik zwraca wtedy czarny obraz i ustawia [DsjOcr]::Lost. Program nie zmienia
+# stanu skoku na podstawie czarnego obrazu, sprawdza co ok. 2 s, czy ekran wrocil, i wtedy czyta dalej.
+$ScrLost = @{ on = $false; since = $null; probe = 0; warned = $false }
+function Screen-Health {
+    if ([DsjOcr]::Lost) {
+        if (-not $ScrLost.on) {
+            $ScrLost.on = $true; $ScrLost.since = Get-Date; $ScrLost.warned = $false
+            Log "Odczyt ekranu: Windows chwilowo nie daje dostepu do ekranu ($([DsjOcr]::LastError)). Zwykle to blokada ekranu, okno UAC albo zmiana trybu gry. Czekam i wznowie sam (uchwyty GDI: $([DsjOcr]::GdiHandles()))." $false
+        } elseif (-not $ScrLost.warned -and ((Get-Date) - $ScrLost.since).TotalMinutes -ge 3) {
+            $ScrLost.warned = $true
+            Log "Odczyt ekranu wciaz niedostepny od 3 minut (uchwyty GDI: $([DsjOcr]::GdiHandles())). Jesli gra jest na ekranie, kliknij w oknie programu 'Uruchom ponownie'." $false
+        }
+    } elseif ($ScrLost.on) {
+        $ScrLost.on = $false
+        Log "Odczyt ekranu znow dziala (przerwa $([int]((Get-Date) - $ScrLost.since).TotalSeconds) s)." $true
+    }
+}
 function Screen-Tick($cfg) {
     $now = Get-Date
+    if ([DsjOcr]::Lost) {
+        # sprawdzamy malym zrzutem co ok. 2 s, czy ekran wrocil
+        $ScrLost.probe = $ScrLost.probe + 1
+        if ($ScrLost.probe % 5 -ne 0) { return }
+        $pb = [DsjOcr]::Grab(0, 0, 4, 4); $pb.Dispose()
+        if ([DsjOcr]::Lost) { return }
+    }
     if ($Jmp.state -eq "idle") {
         $found = $null
         foreach ($lay in (Get-Layouts)) { if (Bar-Present $lay) { $found = $lay; break } }
+        if ([DsjOcr]::Lost) { return }                 # czarny obraz: nie resetujemy stanu belki
         if (-not $found) {
             if ([DsjReplay]::Running) { [DsjReplay]::Clear() }
             $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null; $Jmp.juryFrom = $null
-            $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.started = $false; $Run.hill = $null
+            $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.started = $false; $Run.hill = $null; $Run.nameTxt = ""
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
             try { Hill-Info $cfg } catch { Log-Err "menu" $_ }
             try { Game-Rec $cfg } catch { Log-Err "rekordy" $_ }
@@ -982,12 +1021,15 @@ function Screen-Tick($cfg) {
     $lay = $Jmp.lay
     $ms = ($now - $Jmp.t0).TotalMilliseconds
     if ($ms -ge 1200 -and [DsjReplay]::Running) { [DsjReplay]::Stop() }
-    if (-not (Bar-Present $lay)) {
+    $barOn = Bar-Present $lay
+    if ([DsjOcr]::Lost) { return }                     # ekran niedostepny: czekamy, skok nie przepada
+    if (-not $barOn) {
         if ($Jmp.base -and -not $Jmp.skip) { Send-Jump $cfg }
         $Jmp.state = "idle"; $Jmp.baseCount = $null; return
     }
     if (-not $Jmp.base -and $ms -ge 300) {
         $Jmp.base = Read-Base $lay
+        if ([DsjOcr]::Lost) { $Jmp.base = $null; return }   # odczyt z czarnego obrazu - powtorzymy
         if ($cfg.zrzuty) { try { $Jmp.shot = [DsjWin]::ShotJpeg(70) } catch { $Jmp.shot = $null } }
         if (-not (Is-MyName $Jmp.base.name $cfg.skoczek)) {
             Log "Skok innego zawodnika ($($Jmp.base.name.Trim())) - pomijam" $false
@@ -1097,7 +1139,7 @@ $tick = 0
 while ($true) {
     Start-Sleep -Milliseconds 400
     $tick++
-    if ($Scr.ok) { try { Screen-Tick $cfg } catch { Log-Err "odczyt ekranu" $_ } }
+    if ($Scr.ok) { try { Screen-Tick $cfg } catch { Log-Err "odczyt ekranu" $_ }; try { Screen-Health } catch {} }
     if ($Jmp.state -eq "idle" -and -not $Run.sent -and ((Get-Date) - $Rep.polled).TotalSeconds -ge 60) { Poll-Opts $cfg }
     if ($tick % 3 -ne 0) { continue }          # folder sprawdzamy co ok. 1,2 s
     if (-not (Test-Path -LiteralPath $folder)) {

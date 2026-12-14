@@ -1,6 +1,9 @@
 {
-  "wersja": "13.12.2026-23",
+  "wersja": "15.12.2026-1",
   "opis": [
+    "Auto-eksport statystyk działa po każdym ekranie wyników, nie tylko po pierwszym: wyniki kwalifikacji, serii i końcowe wyniki każdego konkursu trafiają na tablicę (wcześniej po pierwszym eksporcie program już nie klikał).",
+    "Poprawka błędu „Exception calling Avg … Nieprawidłowe dojście”: gdy Windows na chwilę zabierze dostęp do ekranu (blokada, okno UAC, zmiana trybu gry), program czeka i sam wznawia odczyt, a skok w trakcie nie przepada. Dziennik pisze, kiedy odczyt stanął i kiedy wrócił.",
+    "Start skoczka wykrywany także przy bardzo szybkim starcie z belki (licznik zatrzymany na 10.0). Gdy start mimo to umknie, Dziennik pokazuje ostatnie odczyty licznika.",
     "Auto-eksport: klik nie przenosi już kursora z powrotem na Kontynuuj (gra brała to za Kontynuuj), sprawdza, czy plik powstał, i w razie potrzeby klika ponownie. Końcowe wyniki rozpoznaje po tytule ekranu, sprawdza co 0,8 s.",
     "Kierunek wiatru (w plecy / pod narty) widać na tablicy już na starcie i w locie, także zanim program nauczy się strzałki.",
     "Poprawka: okno programu pokazuje właściwy numer wersji (wcześniej po aktualizacji do 20 dalej było widać 19).",
