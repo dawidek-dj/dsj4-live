@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -28,9 +29,16 @@ using System.Windows.Forms;
 
 static class Starter
 {
-    const string StarterVer = "13.12.2026-20";
+    const string StarterVer = "15.12.2026-2";
     const string AppName = "Deluxe Ski Jump 4 - Live";
-    const string Repo = "dawidek-dj/dsj4-live";
+    // Aktualizacje: publiczne repo z neutralna nazwa trzyma tylko tablice i spakowane (gzip) pliki programu,
+    // manifest w u/m.gz, kazdy plik z "sha" = skrot rozpakowanego pliku. Kod zrodlowy jest w prywatnym repo.
+    // Stare repo (zwykle pliki, aktualizacja/wersja.json) jest zapasowe: dziala, dopoki jest publiczne.
+    const string Repo = "dawidek-dj/ds-x-j4-live";
+    const string OldRepo = "dawidek-dj/dsj4-live";
+    public const string BoardUrl = "https://dawidek-dj.github.io/ds-x-j4-live/";
+    static string UseRepo = Repo;       // repo, z ktorego idzie ta aktualizacja
+    static bool Packed = true;          // true = pliki spakowane gzipem (nowe repo)
     const string DefaultAdmin = "Dawid";
     const string DefaultPassHash = "c04cb8f7651091d8c9f64a4989e48248cec0c6a7651cc76535b9b5523b8f6f6d";
     const string PassSalt = "dsj4live|";
@@ -174,23 +182,32 @@ static class Starter
         {
             Console.Write(" Sprawdzam aktualizacje... ");
             if (Gui != null) Gui.SetStatus("Sprawdzam aktualizacje…", "", Color.FromArgb(200, 120, 0));
-            try
+            Exception err = null;
+            foreach (var r in new[] { Repo, OldRepo })
             {
-                using (var wc = new Net())
+                try
                 {
-                    wc.Headers["Accept"] = "application/vnd.github.sha";
-                    commit = wc.DownloadString("https://api.github.com/repos/" + Repo + "/commits/" + Branch).Trim();
+                    UseRepo = r; Packed = r == Repo;
+                    using (var wc = new Net())
+                    {
+                        wc.Headers["Accept"] = "application/vnd.github.sha";
+                        commit = wc.DownloadString("https://api.github.com/repos/" + UseRepo + "/commits/" + Branch).Trim();
+                    }
+                    if (commit.Length != 40) throw new Exception("zla odpowiedz GitHuba");
+                    manifest = Json.DeserializeObject(Download(Packed ? "u/m.gz" : "aktualizacja/wersja.json", commit, null).Utf8()) as Dictionary<string, object>;
+                    if (manifest == null) throw new Exception("zly plik wersji");
+                    tree = GetTree(commit);
+                    Log("aktualizacja z " + (Packed ? "nowego" : "starego") + " repo, commit " + commit);
+                    err = null;
+                    break;
                 }
-                if (commit.Length != 40) throw new Exception("zla odpowiedz GitHuba");
-                manifest = Json.DeserializeObject(Download("aktualizacja/wersja.json", commit, null).Utf8()) as Dictionary<string, object>;
-                tree = GetTree(commit);
-                Line("OK", ConsoleColor.Green);
+                catch (Exception e) { if (err == null) err = e; manifest = null; tree = null; commit = null; }
             }
-            catch (Exception e)
+            if (manifest != null) Line("OK", ConsoleColor.Green);
+            else
             {
-                Line("nie udalo sie (" + Short(e) + ").", ConsoleColor.Yellow);
+                Line("nie udalo sie (" + Short(err) + ").", ConsoleColor.Yellow);
                 Line(" Uruchamiam wersje, ktora jest na tym komputerze.", ConsoleColor.Yellow);
-                manifest = null; tree = null;
             }
         }
 
@@ -341,12 +358,14 @@ static class Starter
             if (rola != "" && rola != role) continue;
             string src = Str(f, "zrodlo", ""), dst = Str(f, "plik", "");
             if (src == "" || !tree.ContainsKey(src)) continue;
+            string want = Packed ? Str(f, "sha", "") : tree[src];   // skrot pliku po rozpakowaniu
+            if (want == "") continue;
             bool isExe = Str(f, "exe", "") == "True" || Str(f, "exe", "") == "true";
             string local = isExe ? ExePath : Path.Combine(Dir, dst.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(local))
             {
                 if (Str(f, "tylko_gdy_brak", "").ToLowerInvariant() == "true") continue;   // np. douczone wzorce wiatru
-                if (BlobSha(File.ReadAllBytes(local)) == tree[src]) continue;
+                if (BlobSha(File.ReadAllBytes(local)) == want) continue;
             }
             f["_local"] = local;
             if (isExe) { if (!afterSelf) exeEntry = f; } else todo.Add(f);
@@ -365,7 +384,7 @@ static class Starter
 
         if (exeEntry != null)
         {
-            byte[] data = Download(Str(exeEntry, "zrodlo", ""), commit, tree);
+            byte[] data = Download(Str(exeEntry, "zrodlo", ""), commit, tree, Str(exeEntry, "sha", ""));
             string fresh = ExePath + ".new", old = ExePath + ".old";
             File.WriteAllBytes(fresh, data);
             if (File.Exists(old)) File.Delete(old);
@@ -383,7 +402,7 @@ static class Starter
             string dst = Str(f, "plik", ""), local = Str(f, "_local", "");
             try
             {
-                byte[] data = Download(Str(f, "zrodlo", ""), commit, tree);
+                byte[] data = Download(Str(f, "zrodlo", ""), commit, tree, Str(f, "sha", ""));
                 Directory.CreateDirectory(Path.GetDirectoryName(local));
                 string tmp = local + ".pobieranie";
                 File.WriteAllBytes(tmp, data);
@@ -398,19 +417,38 @@ static class Starter
         return bad == 0 ? 1 : 0;
     }
 
-    static byte[] Download(string src, string commit, Dictionary<string, string> tree)
+    static byte[] Download(string src, string commit, Dictionary<string, string> tree, string sha = "")
     {
-        string url = "https://raw.githubusercontent.com/" + Repo + "/" + commit + "/" + src;
+        string url = "https://raw.githubusercontent.com/" + UseRepo + "/" + commit + "/" + src;
         byte[] data;
         using (var wc = new Net()) data = wc.DownloadData(url);
         if (tree != null && tree.ContainsKey(src) && BlobSha(data) != tree[src]) throw new Exception("plik pobral sie niepelny");
+        if (src.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)) data = Gunzip(data);
+        if (Packed && !string.IsNullOrEmpty(sha) && BlobSha(data) != sha) throw new Exception("plik po rozpakowaniu sie nie zgadza");
         return data;
+    }
+
+    static byte[] Gunzip(byte[] data)
+    {
+        using (var inp = new GZipStream(new MemoryStream(data), CompressionMode.Decompress))
+        using (var outp = new MemoryStream())
+        {
+            inp.CopyTo(outp);
+            return outp.ToArray();
+        }
+    }
+
+    // stary adres tablicy (sprzed przeprowadzki) zamieniamy na nowy
+    public static string FixBoard(string b)
+    {
+        if (string.IsNullOrEmpty(b)) return b;
+        return b.IndexOf("dawidek-dj.github.io/dsj4-live", StringComparison.OrdinalIgnoreCase) >= 0 ? BoardUrl : b;
     }
 
     static Dictionary<string, string> GetTree(string commit)
     {
         string s;
-        using (var wc = new Net()) s = wc.DownloadString("https://api.github.com/repos/" + Repo + "/git/trees/" + commit + "?recursive=1");
+        using (var wc = new Net()) s = wc.DownloadString("https://api.github.com/repos/" + UseRepo + "/git/trees/" + commit + "?recursive=1");
         var d = Json.DeserializeObject(s) as Dictionary<string, object>;
         var res = new Dictionary<string, string>();
         foreach (var o in (object[])d["tree"])
@@ -578,8 +616,8 @@ static class Starter
     // ------------------------------------------------------------------ okno Ustawienia
     static string BoardBase(Dictionary<string, object> cfg)
     {
-        string b = Str(cfg, "tablica", "");
-        return (b == "" || b == "lokalna") ? "https://dawidek-dj.github.io/dsj4-live/" : b.TrimEnd('/') + "/";
+        string b = FixBoard(Str(cfg, "tablica", ""));
+        return (b == "" || b == "lokalna") ? BoardUrl : b.TrimEnd('/') + "/";
     }
 
     static int SettingsWindow()
@@ -914,8 +952,8 @@ static class Starter
         var cfg = ReadJson(cfgPath);
         string room = Str(cfg, "pokoj", ""), token = Str(cfg, "token", "");
         if (room == "") return;
-        string board = Str(cfg, "tablica", "");
-        if (board == "" || board == "lokalna") board = "https://dawidek-dj.github.io/dsj4-live/";
+        string board = FixBoard(Str(cfg, "tablica", ""));
+        if (board == "" || board == "lokalna") board = BoardUrl;
         string link = board.TrimEnd('/') + "/?pokoj=" + Uri.EscapeDataString(room) + "&widz=1" + (token != "" ? "&token=" + Uri.EscapeDataString(token) : "");
         Line(" Link dla kolegi do instalacji (zapisany tez w pliku LINK-DLA-KOLEGI.txt):", ConsoleColor.White);
         Line(" " + link, ConsoleColor.Yellow);

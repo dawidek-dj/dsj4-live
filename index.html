@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <title>DSJ4 Live – wyniki na żywo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -1045,7 +1046,7 @@ function optBlock(nicks){if(!nicks.length)return `<span class="legend">Przełąc
   return `<div class="rowb"><b>${esc(n)}</b><div class="seg" style="margin:0"><button type="button" data-opt="${esc(n)}|rep" aria-pressed="${m==="rep"}">Powtórka</button><button type="button" data-opt="${esc(n)}|img" aria-pressed="${m==="img"}">Tylko zdjęcie</button></div></div><span class="legend" style="margin:0">${esc(loadOf(n))}</span>`}).join("")}
   <span class="legend" style="margin:0">Program gracza sprawdza to ustawienie co minutę. „Tylko zdjęcie” = zero dodatkowego obciążenia w trakcie lotu.</span>`}
 // link dla widzów: tablica bez klucza gracza
-function viewerLink(){const base=/^https?:/.test(location.protocol)?location.origin+location.pathname:"https://dawidek-dj.github.io/dsj4-live/";
+function viewerLink(){const base=/^https?:/.test(location.protocol)?location.origin+location.pathname:"https://dawidek-dj.github.io/ds-x-j4-live/";
   return base+"?pokoj="+encodeURIComponent(ROOM)+"&widz=1"+(TOKEN?"&token="+encodeURIComponent(TOKEN):"")}
 function viewerBlock(){return `<h3 style="margin-top:6px">Link dla widzów</h3><div class="rowb"><input id="vlink" readonly value="${esc(viewerLink())}" style="flex:1;width:auto;font-size:13px"><button type="button" class="plain" id="vcopy">Kopiuj</button></div>
   <span class="legend" style="margin:0">Widz widzi wyniki na żywo, ale nie pisze na czacie, nie poprawia wyników i nie widzi panelu admina.${TOKEN?" Uwaga: link zawiera Twój token serwera, dawaj go tylko znajomym.":""}</span>`}
