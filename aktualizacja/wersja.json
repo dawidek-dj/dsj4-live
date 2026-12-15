@@ -3,7 +3,7 @@
   "opis": [
     "Przycisk „Kontynuuj” na ekranie końcowych wyników (kwalifikacje, 1. seria, konkurs) jest zablokowany, dopóki program nie wyeksportuje statystyk (zwykle 1–2 s). Kliknięcie w tym czasie pokazuje nad przyciskiem „Czekaj, program eksportuje statystyki…”. Blokada trwa najwyżej 15 s, więc gra nie może się zablokować. Wyłącznik w Ustawieniach.",
     "Tablica: gdy wejdziesz do kwalifikacji (albo serii), od razu widać „w zawodach (kwalifikacje), czeka na swój skok”, a nie dopiero po starcie Twojego skoczka z belki.",
-    "Nakładka: po skoku i po eksporcie statystyk u góry ekranu gry pojawia się na kilka sekund „Zapisano na tablicy” z odległością i notą (albo czerwona informacja, gdy wysyłka się nie udała). Nie trzeba patrzeć w telefon. Wyłącznik w Ustawieniach.",
+    "Nakładka: po skoku i po eksporcie statystyk u góry ekranu gry pojawia się na kilka sekund „Zapisano na tablicy” z odległością, notą, belką (także zmianą trenera albo jury) i punktami za belkę i wiatr (albo czerwona informacja, gdy wysyłka się nie udała). Nie trzeba patrzeć w telefon. Wyłącznik w Ustawieniach.",
     "Statystyki na telefonie: zakładki są pod sobą (bez przewijania w bok). Wykres „Forma”: usunięty wykres noty (na każdej skoczni inne noty), został wykres miejsca w konkursie wg wyników z CPU.",
     "Aktualizacje programu i tablica w internecie przeniesione pod nowy adres (dawidek-dj.github.io/ds-x-j4-live). Program sam przechodzi na nowy adres, Twój link do tablicy też się zmieni. Nic nie musisz robić.",
     "Auto-eksport statystyk działa po każdym ekranie wyników, nie tylko po pierwszym: wyniki kwalifikacji, serii i końcowe wyniki każdego konkursu trafiają na tablicę (wcześniej po pierwszym eksporcie program już nie klikał).",

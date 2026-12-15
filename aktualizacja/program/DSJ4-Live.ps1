@@ -586,7 +586,8 @@ function Send-Jump($cfg) {
     try {
         Post-Ntfy $cfg $cfg.pokoj "dsj4-live" $json
         # nakladka: "zapisano na tablicy" u gory ekranu gry (gracz nie musi patrzec w telefon)
-        Gui-Stan ([ordered]@{ t = "zapis"; ok = $true; co = "skok"; dist = $dist; total = $b.total; place = $b.place; fall = [bool]$b.fall })
+        Gui-Stan ([ordered]@{ t = "zapis"; ok = $true; co = "skok"; dist = $dist; total = $b.total; place = $b.place; fall = [bool]$b.fall
+            gate = $b.gate; gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_pts = $gatePts; wind_pts = $windPts; wind_ms = $Run.ws; wind_dir = $Run.wdir })
         if ($cfg.powiadomienia_info) { try { Post-Ntfy $cfg ($cfg.pokoj + "-info") "$($cfg.nick): $($b.hill)" $txt } catch {} }
         Log $txt $true
         if ($cfg.zrzuty -and $img) {
@@ -1001,6 +1002,7 @@ function Run-Watch($cfg, $lay) {
     $w = ReadNum $lay 1745 160 140 32
     $wm = [regex]::Match($w, '(\d{1,2}\.\d)')
     $ws = $null; if ($wm.Success) { $ws = [double]::Parse($wm.Groups[1].Value, $Inv) }
+    $Run.ws = $ws; $Run.wdir = $dir                        # do napisu "zapisano na tablicy" po skoku
     $bar = Parse-Bar (ReadNum $lay 960 1013 932 44)
     # skocznia przy starcie: tablica przypisze start do wlasciwego konkursu
     if ($null -eq $Run.hill) { $Run.hill = Read-HillNow $lay }
@@ -1061,7 +1063,7 @@ function Screen-Tick($cfg) {
         if (-not $found) {
             if ([DsjReplay]::Running) { [DsjReplay]::Clear() }
             $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null; $Jmp.juryFrom = $null
-            $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.started = $false; $Run.hill = $null; $Run.nameTxt = ""
+            $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.started = $false; $Run.hill = $null; $Run.nameTxt = ""; $Run.ws = $null; $Run.wdir = $null
             $Zaw.n = 0
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
             try { Hill-Info $cfg } catch { Log-Err "menu" $_ }

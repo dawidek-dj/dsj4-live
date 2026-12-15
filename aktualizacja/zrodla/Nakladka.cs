@@ -49,7 +49,7 @@ class Nakladka
     bool resultsScreen;
     string toastBig, toastSub; DateTime toastUntil = DateTime.MinValue;
     // "zapisano na tablicy" u gory ekranu (w pasku rywala albo sam)
-    string noteTxt; Color noteCol; DateTime noteUntil = DateTime.MinValue;
+    string noteTxt, noteDet = ""; Color noteCol; DateTime noteUntil = DateTime.MinValue;
     readonly System.Windows.Forms.Timer noteTimer = new System.Windows.Forms.Timer();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     string lastSig = "", lastLogged = "";
@@ -236,7 +236,11 @@ class Nakladka
         if (active) { if (!fgTimer.Enabled) fgTimer.Start(); } else fgTimer.Stop();
         bool top = GameOnTop();
         var lines = active && top ? PillLines() : new List<KeyValuePair<Color, string>>();
-        if (DateTime.Now < noteUntil && top) lines.Insert(0, new KeyValuePair<Color, string>(noteCol, noteTxt));
+        if (DateTime.Now < noteUntil && top)
+        {
+            if (noteDet != "") lines.Insert(0, new KeyValuePair<Color, string>(Color.Empty, noteDet));
+            lines.Insert(0, new KeyValuePair<Color, string>(noteCol, noteTxt));
+        }
         string sig = string.Join("¦", lines.Select(l => (l.Key.IsEmpty ? "-" : l.Key.ToArgb().ToString()) + l.Value).ToArray());
         if (sig == pillSig) return;
         pillSig = sig;
@@ -259,9 +263,13 @@ class Nakladka
     {
         bool ok = Str(d, "ok").ToLowerInvariant() == "true";
         string co = Str(d, "co");
-        string txt;
+        string txt; noteDet = "";
         if (co == "skok")
         {
+            // belka (zmiana trenera / jury) i punkty za belke i wiatr: tak samo jak przy skoku rywala
+            Func<string, int?> I = k => { var x = Num(d, k); return x.HasValue ? (int?)(int)x.Value : null; };
+            var ev = new Ev { gate = I("gate"), gateStart = I("gate_start"), gateJury = I("gate_jury"), gatePts = Num(d, "gate_pts"), windPts = Num(d, "wind_pts"), windMs = Num(d, "wind_ms"), windDir = Str(d, "wind_dir") };
+            if (ok) noteDet = Model.Detail(ev);
             double? dist = Num(d, "dist"), total = Num(d, "total"); var pl = Num(d, "place");
             string det = dist.HasValue ? dist.Value.ToString("0.0#", Inv) + " m" : "";
             if (ok && total.HasValue) det += " · " + F1(total.Value) + " pkt";
@@ -275,9 +283,9 @@ class Nakladka
             txt = ok ? "Zapisano na tablicy: " + what.ToLowerInvariant() + " (eksport statystyk)" : what + " NIE zostały wysłane na tablicę · szczegóły w Dzienniku";
         }
         noteTxt = txt; noteCol = ok ? NoteOk : NoteBad;
-        noteUntil = DateTime.Now.AddSeconds(ok ? 6 : 10);
+        noteUntil = DateTime.Now.AddSeconds(ok ? 8 : 10);
         noteTimer.Stop(); noteTimer.Interval = (int)(noteUntil - DateTime.Now).TotalMilliseconds + 50; noteTimer.Start();
-        Log("Nakładka: " + txt, ok);
+        Log("Nakładka: " + txt + (noteDet != "" ? " (" + noteDet + ")" : ""), ok);
         RefreshPill();
     }
     List<KeyValuePair<Color, string>> PillLines()
