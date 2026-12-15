@@ -205,7 +205,9 @@ tr.sel td{background:var(--hl)}
 .seg{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .seg button{font-weight:700;font-size:14px;min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--head);border-color:var(--head);color:#fff}
-.tabs2{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.tabs2 button{flex:none}
+/* zakładki statystyk: wszystkie widać naraz (zawijane, na telefonie siatka pod sobą), bez przewijania w bok */
+.tabs2{padding-bottom:2px}.tabs2 button{flex:none}
+@media(max-width:700px){.tabs2{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));overflow:visible}.tabs2 button{padding:0 8px;border-radius:10px}}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:0}
 .lg{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:14px;font-weight:700;margin:0 2px 6px}
 .chart{position:relative;background:var(--card);border-radius:12px;padding:8px 6px 4px;touch-action:pan-y}
@@ -479,7 +481,8 @@ function uniqJumps(){const out=[];for(const j of jumps){j._dup=null;
   if(d){(d._dup||(d._dup=[])).push(j.uid);continue}out.push(j)}return out}
 const NEWHILL="Nowy konkurs";
 // która to część konkursu przy starcie z belki: kwalifikacje albo n. seria (pusto, gdy nie wiadomo)
-// co gracz robi teraz: ostatnie zdarzenie z programu (menu, belka, start, lądowanie), nie starsze niż 10 min
+// co gracz robi teraz: ostatnie zdarzenie z programu (menu, zawody, belka, start, lądowanie), nie starsze niż 10 min
+// "zawody" = gracz jest już w kwalifikacjach/serii (skaczą inni, program od 15.12.2026-3 wysyła to co 5 min)
 function nowState(n){const t=Date.now()/1000;const ev=[];
   const st=states.filter(x=>x.nick===n).at(-1);if(st)ev.push({ts:st.ts,age:ageOf(st),s:st.st,x:st});
   const r=runs.filter(x=>x.nick===n).at(-1);if(r)ev.push({ts:r.ts,age:ageOf(r),s:"lot"});
@@ -487,7 +490,7 @@ function nowState(n){const t=Date.now()/1000;const ev=[];
   const hm=states.filter(x=>x.nick===n&&x.hill).at(-1);
   const e=ev.sort((a,b)=>b.ts-a.ts)[0];
   if(!e||e.age>600){const h=ctrl.filter(c=>c.t==="hello"&&c.nick===n).at(-1);return h&&ageOf(h)<6*3600?{s:"on",txt:"program włączony",ts:h.ts}:null}
-  let L={menu:"w menu / między skokami",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
+  let L={menu:"w menu / między skokami",zawody:"w zawodach, czeka na swój skok",belka:"na belce, odliczanie",lot:"w locie",skok:"po skoku"}[e.s];
   if(e.s==="menu")L=e.x?.scr==="glowne"?"w menu głównym gry (żaden konkurs nie jest włączony)":"w menu · "+menuWhere(n);
   if(e.s==="lot"&&e.age>90)return null;return L?{s:e.s,txt:L,ts:e.ts,x:e.x}:null}
 // w menu: przed jakim konkursem jest gracz (numer w sezonie, skocznia, faza)
@@ -512,7 +515,7 @@ function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=nul
   const jf=juryOf(x);const tags=[];if(jf!=null)tags.push(`JURY: Z ${jf}`);if(c)tags.push(`TRENER −${c}, Z ${x.gate_start}`);
   return `BELKA ${x.gate??"?"}${tags.length?` (${tags.join(" · ")})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":" (KIERUNEK PO LĄDOWANIU)"}`:""}`}
 function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done)return "";
-  const onBar=nowState(n)?.s==="belka"&&(D.visits[n]||[]).at(-1)===C.v[n];
+  const s=nowState(n)?.s;const onBar=(s==="belka"||s==="zawody")&&(D.visits[n]||[]).at(-1)===C.v[n];
   if(!(ar&&C.v[n]?.runs.includes(ar))&&!onBar)return "";return runPhase(C,n).replace(/[()]/g,"").trim()}
 function phaseOf(C,n){const P=C.p[n];if(!P)return "";const l=livePhase(C,n);if(l)return l;return P.max?P.max+". seria":P.qual?"kwalifikacje":""}
 // awans: do konkursu (top 50 kwalifikacji) i do 2. serii (top 30 po 1. serii)
@@ -563,7 +566,7 @@ const isAdmin=()=>KEYME&&!!ME&&ME===adminName()&&MYH===adminHash();
 function build(){
   const UJ=uniqJumps();
   const ev=[...results.map(r=>({e:r,r:true})),...UJ.map(j=>({e:j,r:false})),...runs.map(x=>({e:x,r:false,run:true})),
-    ...states.filter(x=>x.st==="belka"&&(x.hill||x.hs)).map(x=>({e:x,r:false,run:true}))].sort((a,b)=>a.e.ts-b.e.ts);
+    ...states.filter(x=>(x.st==="belka"||x.st==="zawody")&&(x.hill||x.hs)).map(x=>({e:x,r:false,run:true}))].sort((a,b)=>a.e.ts-b.e.ts);
   const per={};for(const x of ev)(per[x.e.nick]||(per[x.e.nick]=[])).push(x);
   const comps={},visits={};const now=Date.now()/1000;
   const fin=v=>v.res.some(x=>x.kind==="comp"&&isFinal(x));
@@ -827,14 +830,14 @@ function render(){
     for(let s=1;s<=mS;s++){const a=P.s[s];if(a)sr.push(row(`${s}. SERIA`,a,pts(P,s),serBest(C,s)===n))}
     const ar=activeRun(n);const live=ar&&!P.done&&C.v[n]?.runs.includes(ar)?ar:null;const ns=!P.done&&nowState(n);
     const liveTxt=live?`W LOCIE${runPhase(C,n).toUpperCase()} · ${gateWindLive(live)}`
-      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()}${ns.x&&ns.x.gate!=null?" · "+gateWindLive(ns.x):" · ODLICZANIE"}`:ns&&ns.s==="menu"?ns.txt.toUpperCase():"";
+      :ns&&ns.s==="belka"?`NA BELCE${runPhase(C,n).toUpperCase()}${ns.x&&ns.x.gate!=null?" · "+gateWindLive(ns.x):" · ODLICZANIE"}`:ns&&ns.s==="zawody"&&(D.visits[n]||[]).at(-1)===C.v[n]?`W ZAWODACH${runPhase(C,n).toUpperCase()} · CZEKA NA SWÓJ SKOK`:ns&&ns.s==="menu"?ns.txt.toUpperCase():"";
     return `<div class="pc fis${win?" win":""}">
       <div class="ft"><div class="rk num">${rk??"–"}</div><div class="who"><div class="nm">${flagOf(n)} ${esc(n)}${meTag(n)}</div><small>${esc(ph)}${rk&&!rkFin?" · MIEJSCE PO LĄDOWANIU":""}</small></div>
         <div class="dd num">${last&&last.d!=null?fd(last.d)+"<small>m"+fallMark(last)+"</small>":"–"}</div><div class="tp num">${tot!=null?f1(tot):"–"}</div></div>
       ${comp.length?`<div class="fc">${comp.join("")}</div>`:""}
       ${sr.length?`<table class="fr"><tbody>${sr.join("")}</tbody></table>`:""}${fallInfo(C,n)}
       ${liveTxt?`<div class="fl${live||ns.s==="belka"?" on":""}">${esc(liveTxt)}</div>`:""}
-      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&ns.s==="belka")&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m" data-gate="${esc(repLabel(lj))}">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${hillRecLine(C)}`;
+      <div class="fb">${(()=>{const pb=newPB(C,n);return pb?`<span class="pb">NOWY REKORD ŻYCIOWY NA SKOCZNI: ${fd(pb.d)} m (było ${fd(pb.old)} m)</span>`:""})()}${advInfo(P).map(([k,t])=>`<span class="adv ${k}">${esc(t)}</span>`).join("")}${(()=>{const t=!live&&!(ns&&(ns.s==="belka"||ns.s==="zawody"))&&nextStep(C,n);return t?`<span class="adv nx">NASTĘPNIE: ${esc(t)}</span>`:""})()}<span class="st${!P.done?" now":""}">${label.replace("SKACZE TERAZ",live||ns&&(ns.s==="belka"||ns.s==="lot")?"SKACZE TERAZ":"W KONKURSIE")}</span>${(()=>{const im=imgOf(lj);return im&&im.rep?` <button type="button" class="rpb" data-rep="${esc(im.rep)}" data-url="${esc(im.url)}" data-who="${esc(n)} · ${esc(fd(lj.dist))} m" data-gate="${esc(repLabel(lj))}">▶ POWTÓRKA SKOKU</button>`:""})()}${last&&last.d!=null&&!WIDZ?` <button type="button" class="rpb shb" data-share="${esc(n)}">↗ UDOSTĘPNIJ SKOK</button>`:""}</div></div>`}).join("")}</div>${hillRecLine(C)}`;
   const anyQ=nicks.some(n=>C.p[n]?.qual);
   const tabs=[];if(anyQ)tabs.push({id:"q",label:"Kwalifikacje"});for(let s=1;s<=mS;s++)tabs.push({id:"s"+s,label:`${s}. seria`});if(mS)tabs.push({id:"w",label:"Wynik"});
   if(!userTab||!tabs.some(t=>t.id===tab))tab=tabs.at(-1)?.id||null;
@@ -1340,15 +1343,14 @@ function achHTML(nicks,S){const G=achievements();const ns=nicks.filter(Boolean);
 // ---------- wykres formy
 function niceTicks(lo,hi,n){if(hi<=lo)hi=lo+1;const raw=(hi-lo)/n,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;
   const st=(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p;const a=Math.floor(lo/st)*st,b=Math.ceil(hi/st)*st;const t=[];for(let v=a;v<=b+st/2;v+=st)t.push(Math.round(v*100)/100);return t}
-function formHTML(list,nicks,S){const ns=nicks.filter(Boolean);
+function formHTML(list,nicks,S){const ns=nicks.filter(Boolean);if(FMODE!=="msc")FMODE="fis";
   const plc=P=>{if(!P||!P.max)return P&&P.qual?(P.qual.place??P.qual.lplace??null):null;const a=P.s[P.max];return a.place??a.lplace??null};
   const inv=FMODE==="msc";
-  const cs=FMODE==="fis"?list.filter(c=>c.decided):inv?list.filter(c=>ns.some(n=>plc(c.p[n])!=null)):list.filter(c=>ns.some(n=>c.p[n]?.max&&c.p[n].total!=null));
-  const sw=`<div class="seg" role="group" aria-label="Co pokazać"><button type="button" data-fm="fis" aria-pressed="${FMODE==="fis"}">Punkty FIS narastająco</button><button type="button" data-fm="nota" aria-pressed="${FMODE==="nota"}">Nota w konkursie</button><button type="button" data-fm="msc" aria-pressed="${FMODE==="msc"}">Miejsce w konkursie</button></div>`;
+  const cs=inv?list.filter(c=>ns.some(n=>plc(c.p[n])!=null)):list.filter(c=>c.decided);
+  const sw=`<div class="seg" role="group" aria-label="Co pokazać"><button type="button" data-fm="fis" aria-pressed="${FMODE==="fis"}">Punkty FIS narastająco</button><button type="button" data-fm="msc" aria-pressed="${FMODE==="msc"}">Miejsce w konkursie (wg wyników z CPU)</button></div>`;
   if(!cs.length){FDATA=null;return sw+`<p class="legend">Wykres pojawi się po pierwszym ${FMODE==="fis"?"rozstrzygniętym ":""}konkursie (${scopeName(S)}).</p>`}
-  const ser=ns.map(n=>{let acc=0;return {n,v:cs.map(c=>{if(FMODE==="fis"){acc+=c.fis?.[n]||0;return acc}const P=c.p[n];if(inv)return plc(P);return P&&P.max&&P.total!=null?P.total:null})}});
+  const ser=ns.map(n=>{let acc=0;return {n,v:cs.map(c=>{if(FMODE==="fis"){acc+=c.fis?.[n]||0;return acc}return plc(c.p[n])})}});
   const vals=ser.flatMap(s=>s.v).filter(v=>v!=null);let lo=FMODE==="fis"?0:Math.min(...vals),hi=Math.max(...vals);
-  if(FMODE==="nota"){const pad=Math.max(5,(hi-lo)*0.1);lo-=pad;hi+=pad}
   if(inv){lo=1;hi=Math.max(5,hi)}
   const T=inv?niceTicks(0,hi,4).map(t=>Math.max(1,t)).filter((t,i,a)=>a.indexOf(t)===i):niceTicks(lo,hi,4);lo=inv?1:T[0];hi=T.at(-1);
   const W=360,H=200,L=38,R=84,TP=10,B=26,pw=W-L-R,ph=H-TP-B;
@@ -1362,16 +1364,16 @@ function formHTML(list,nicks,S){const ns=nicks.filter(Boolean);
   // podpisy na końcu linii, rozsunięte gdy się nakładają
   const ends=ser.map(s=>{let i=s.v.length-1;while(i>=0&&s.v[i]==null)i--;return i<0?null:{n:s.n,x:X(i),y:Y(s.v[i]),v:s.v[i]}}).filter(Boolean).sort((a,b)=>a.y-b.y);
   for(let i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<14)ends[i].y=ends[i-1].y+14;
-  const lab=ends.map(e=>`<text x="${e.x+8}" y="${e.y+4}" class="el">${esc(e.n.length>9?e.n.slice(0,8)+"…":e.n)} ${FMODE==="fis"?e.v:FMODE==="msc"?e.v+".":Math.round(e.v)}</text>`).join("");
+  const lab=ends.map(e=>`<text x="${e.x+8}" y="${e.y+4}" class="el">${esc(e.n.length>9?e.n.slice(0,8)+"…":e.n)} ${FMODE==="fis"?e.v:e.v+"."}</text>`).join("");
   FDATA={cs,ser,X,W,H,L,R,TP,B};
-  const legend=`<div class="lg">${ns.map(n=>`<span><i class="dot" style="background:${PCOL(n)}"></i>${esc(n)}</span>`).join("")}<span class="legend" style="margin:0">oś pozioma: numer konkursu${inv?" · 1. miejsce na górze (miejsce wśród wszystkich zawodników)":""}</span></div>`;
+  const legend=`<div class="lg">${ns.map(n=>`<span><i class="dot" style="background:${PCOL(n)}"></i>${esc(n)}</span>`).join("")}<span class="legend" style="margin:0">oś pozioma: numer konkursu${inv?" · 1. miejsce na górze · miejsce wśród wszystkich zawodników, razem z zawodnikami komputera (CPU), z wyników konkursu w grze":""}</span></div>`;
   const tbl=`<details class="tv"><summary>Pokaż jako tabelę</summary><table><thead><tr><th>K</th><th class="l">Skocznia</th>${ns.map(n=>`<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${
-    cs.map((c,i)=>`<tr><td class="rk num">${c.sn}</td><td class="l">${esc(hillName(c.hill))}</td>${ser.map(s=>`<td class="num">${s.v[i]==null?"–":FMODE==="fis"?s.v[i]:FMODE==="msc"?s.v[i]+".":f1(s.v[i])}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`;
-  return sw+legend+`<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Wykres formy: ${FMODE==="fis"?"punkty FIS narastająco":FMODE==="msc"?"miejsce w konkursie":"noty"} w kolejnych konkursach">${grid}${xl}${lines}${lab}<line id="xh" class="xh" y1="${TP}" y2="${H-B}" x1="0" x2="0" visibility="hidden"/><rect x="${L}" y="0" width="${pw}" height="${H}" fill="transparent" id="hit"/></svg><div class="tip" id="tip" hidden></div></div>`+tbl}
+    cs.map((c,i)=>`<tr><td class="rk num">${c.sn}</td><td class="l">${esc(hillName(c.hill))}</td>${ser.map(s=>`<td class="num">${s.v[i]==null?"–":FMODE==="fis"?s.v[i]:s.v[i]+"."}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`;
+  return sw+legend+`<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Wykres formy: ${FMODE==="fis"?"punkty FIS narastająco":"miejsce w konkursie wg wyników z CPU"} w kolejnych konkursach">${grid}${xl}${lines}${lab}<line id="xh" class="xh" y1="${TP}" y2="${H-B}" x1="0" x2="0" visibility="hidden"/><rect x="${L}" y="0" width="${pw}" height="${H}" fill="transparent" id="hit"/></svg><div class="tip" id="tip" hidden></div></div>`+tbl}
 function chartHover(e,el){if(!FDATA)return;const svg=el.querySelector("svg");if(!svg)return;const r=svg.getBoundingClientRect();
   const x=(e.clientX-r.left)*FDATA.W/r.width;let bi=0,bd=1e9;FDATA.cs.forEach((c,i)=>{const d=Math.abs(FDATA.X(i)-x);if(d<bd){bd=d;bi=i}});
   const c=FDATA.cs[bi],xh=$("xh"),tip=$("tip");xh.setAttribute("x1",FDATA.X(bi));xh.setAttribute("x2",FDATA.X(bi));xh.setAttribute("visibility","visible");
-  tip.hidden=false;tip.innerHTML=`<b>${where2(c)} · ${esc(hillName(c.hill))}</b>${FDATA.ser.map(s=>`<span><i class="dot" style="background:${PCOL(s.n)}"></i>${esc(s.n)}: ${s.v[bi]==null?"–":FMODE==="fis"?s.v[bi]+` <small>(+${c.fis?.[s.n]||0})</small>`:FMODE==="msc"?s.v[bi]+". miejsce":f1(s.v[bi])}</span>`).join("")}`;
+  tip.hidden=false;tip.innerHTML=`<b>${where2(c)} · ${esc(hillName(c.hill))}</b>${FDATA.ser.map(s=>`<span><i class="dot" style="background:${PCOL(s.n)}"></i>${esc(s.n)}: ${s.v[bi]==null?"–":FMODE==="fis"?s.v[bi]+` <small>(+${c.fis?.[s.n]||0})</small>`:s.v[bi]+". miejsce"}</span>`).join("")}`;
   const px=FDATA.X(bi)*r.width/FDATA.W;tip.style.left=(px>r.width/2?Math.max(0,px-162):Math.min(px+12,r.width-150))+"px"}
 function chartLeave(){const xh=$("xh"),tip=$("tip");if(xh)xh.setAttribute("visibility","hidden");if(tip)tip.hidden=true}
 

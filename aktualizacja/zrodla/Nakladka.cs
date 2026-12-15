@@ -3,7 +3,8 @@
 //  - na belce i w locie: "DO POBICIA: 187.5 m" (ile trzeba skoczyc, zeby wyprzedzic rywala w tej czesci konkursu),
 //  - po skoku rywala: krotki komunikat z jego wynikiem,
 //  - na belce, po wlasnym skoku i na ekranie wynikow: tabelke "Ty vs rywal" z biezacego konkursu,
-//  - w trakcie konkursu maly pasek u gory: czy rywal juz skoczyl w tej serii (na belce / w locie / wynik).
+//  - w trakcie konkursu maly pasek u gory: czy rywal juz skoczyl w tej serii (na belce / w locie / wynik),
+//  - po wlasnym skoku i po eksporcie statystyk: u gory "Zapisano na tablicy" (bez patrzenia w telefon).
 // Dane: te same wiadomosci, ktore dostaje tablica (pokoj ntfy, jedno polaczenie strumieniowe),
 // i stan wlasnego skoczka z programu (linie @@STAN). Liczenie jak na tablicy (index.html: build, analyze, toBeat, needDist).
 // Okno rysuje sie tylko przy zmianie tresci (UpdateLayeredWindow), bez petli i bez timera co klatke.
@@ -31,7 +32,7 @@ class Nakladka
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     readonly OknoGlowne gui;
     readonly string me, server, room, token;
-    readonly bool optBeat, optRival, optPill, qMine;
+    readonly bool optBeat, optRival, optPill, optNote, qMine;
     readonly string optTable;            // "pelna", "zwinieta", "wylaczona"
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     readonly Model model = new Model();
@@ -47,6 +48,9 @@ class Nakladka
     DateTime tableUntil = DateTime.MinValue;    // tabelka po wlasnym skoku
     bool resultsScreen;
     string toastBig, toastSub; DateTime toastUntil = DateTime.MinValue;
+    // "zapisano na tablicy" u gory ekranu (w pasku rywala albo sam)
+    string noteTxt; Color noteCol; DateTime noteUntil = DateTime.MinValue;
+    readonly System.Windows.Forms.Timer noteTimer = new System.Windows.Forms.Timer();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     string lastSig = "", lastLogged = "";
 
@@ -71,6 +75,7 @@ class Nakladka
         optBeat = Str(cfg, "nakladka").ToLowerInvariant() != "false";
         optRival = Str(cfg, "nakladka_rywal").ToLowerInvariant() != "false";
         optPill = Str(cfg, "nakladka_pasek").ToLowerInvariant() != "false";
+        optNote = Str(cfg, "nakladka_zapis").ToLowerInvariant() != "false";
         optTable = Str(cfg, "nakladka_tabela"); if (optTable != "zwinieta" && optTable != "wylaczona") optTable = "pelna";
         qMine = Str(cfg, "kwalifikacje").ToLowerInvariant() != "false";
         model.admin = Str(cfg, "admin"); model.meNick = me; model.meQ = qMine;
@@ -93,7 +98,8 @@ class Nakladka
         sc = Math.Max(0.6f, scrH / 1080f);
         timer.Tick += (s, e) => { timer.Stop(); Refresh(); };
         fgTimer.Tick += (s, e) => { work.Start(); try { RefreshPill(); } catch { } finally { work.Stop(); } };
-        gui.Stan = OnLocal;
+        noteTimer.Tick += (s, e) => { noteTimer.Stop(); work.Start(); try { RefreshPill(); } catch { } finally { work.Stop(); } };
+        gui.Stan += OnLocal;
         gui.FormClosed += (s, e) => { try { win.Dispose(); pill.Dispose(); } catch { } };
         repAt = DateTime.Now; procAt = Process.GetCurrentProcess().TotalProcessorTime;
         var rep = new System.Windows.Forms.Timer { Interval = 5 * 60 * 1000 };
@@ -105,6 +111,7 @@ class Nakladka
         if (optBeat) parts.Add("„do pobicia” na belce i w locie");
         if (optRival) parts.Add("komunikat po skoku rywala");
         if (optPill) parts.Add("pasek rywala u góry");
+        if (optNote) parts.Add("„zapisano na tablicy” po skoku");
         if (optTable != "wylaczona") parts.Add("tabelka z rywalem (" + (optTable == "pelna" ? "pełna" : "zwinięta") + ")");
         Log("Nakładka na ekran gry włączona: " + string.Join(", ", parts.ToArray()) + ". Obciążenie wypiszę tu co 5 minut gry.", true);
     }
@@ -194,11 +201,13 @@ class Nakladka
                     InGame(true);
                 }
                 else if (st == "wyniki") { resultsScreen = Str(d, "on").ToLowerInvariant() == "true"; if (resultsScreen) InGame(false); }
+                else if (st == "zawody") { cond = null; InGame(true); }     // w zawodach, skacza inni: pasek rywala juz widac
                 else { cond = null; if (st == "menu") { tableUntil = DateTime.MinValue; inMenu = true; } }
             }
             else if (t == "run") { cond = d; condRun = true; condAt = DateTime.Now; InGame(true); }
             else if (t == "jump") { cond = null; tableUntil = DateTime.Now.AddSeconds(12); InGame(false); }
             else if (t == "hill") { cond = null; inMenu = true; }
+            else if (t == "zapis") { if (optNote) Note(d); return; }
             else return;
             Refresh();
             RefreshPill();
@@ -225,7 +234,9 @@ class Nakladka
         if (off || pill == null) return;
         bool active = optPill && !inMenu && (DateTime.Now - gameAt).TotalMinutes < 15;
         if (active) { if (!fgTimer.Enabled) fgTimer.Start(); } else fgTimer.Stop();
-        var lines = active && GameOnTop() ? PillLines() : new List<KeyValuePair<Color, string>>();
+        bool top = GameOnTop();
+        var lines = active && top ? PillLines() : new List<KeyValuePair<Color, string>>();
+        if (DateTime.Now < noteUntil && top) lines.Insert(0, new KeyValuePair<Color, string>(noteCol, noteTxt));
         string sig = string.Join("¦", lines.Select(l => (l.Key.IsEmpty ? "-" : l.Key.ToArgb().ToString()) + l.Value).ToArray());
         if (sig == pillSig) return;
         pillSig = sig;
@@ -241,6 +252,34 @@ class Nakladka
     }
 
     static readonly Color PillWait = Color.FromArgb(170, 180, 200), PillLive = Color.FromArgb(255, 176, 32), PillDone = Color.FromArgb(40, 200, 90);
+    static readonly Color NoteOk = Color.FromArgb(60, 220, 110), NoteBad = Color.FromArgb(240, 80, 70);
+
+    // program wyslal skok albo wyniki z eksportu na tablice (albo wysylka sie nie udala): 6 s u gory ekranu gry
+    void Note(Dictionary<string, object> d)
+    {
+        bool ok = Str(d, "ok").ToLowerInvariant() == "true";
+        string co = Str(d, "co");
+        string txt;
+        if (co == "skok")
+        {
+            double? dist = Num(d, "dist"), total = Num(d, "total"); var pl = Num(d, "place");
+            string det = dist.HasValue ? dist.Value.ToString("0.0#", Inv) + " m" : "";
+            if (ok && total.HasValue) det += " · " + F1(total.Value) + " pkt";
+            if (ok && pl.HasValue) det += " · " + (int)pl.Value + ". miejsce";
+            txt = ok ? ("Zapisano na tablicy: skok " + det).Trim() : "Skok NIE został wysłany na tablicę" + (det != "" ? " (" + det + ")" : "") + " · szczegóły w Dzienniku";
+        }
+        else
+        {
+            string kind = Str(d, "kind"); var se = Num(d, "series");
+            string what = kind == "qual" ? "Wyniki kwalifikacji" : Str(d, "final").ToLowerInvariant() == "true" ? "Wyniki końcowe konkursu" : se.HasValue && se.Value >= 1 ? "Wyniki " + (int)se.Value + ". serii" : "Wyniki";
+            txt = ok ? "Zapisano na tablicy: " + what.ToLowerInvariant() + " (eksport statystyk)" : what + " NIE zostały wysłane na tablicę · szczegóły w Dzienniku";
+        }
+        noteTxt = txt; noteCol = ok ? NoteOk : NoteBad;
+        noteUntil = DateTime.Now.AddSeconds(ok ? 6 : 10);
+        noteTimer.Stop(); noteTimer.Interval = (int)(noteUntil - DateTime.Now).TotalMilliseconds + 50; noteTimer.Start();
+        Log("Nakładka: " + txt, ok);
+        RefreshPill();
+    }
     List<KeyValuePair<Color, string>> PillLines()
     {
         var res = new List<KeyValuePair<Color, string>>();
@@ -283,7 +322,7 @@ class Nakladka
             else if (rp != null && rp.P.done)
                 res.Add(new KeyValuePair<Color, string>(PillWait, n + ": zakończył ten konkurs"));
             else
-                res.Add(new KeyValuePair<Color, string>(PillWait, n + " · " + stage + ": jeszcze nie skakał"));
+                res.Add(new KeyValuePair<Color, string>(PillWait, n + " · " + stage + ": jeszcze nie skakał" + (live == "zawody" ? " (już w zawodach)" : "")));
         }
         return res;
     }
@@ -765,6 +804,7 @@ class Model
         double age = (DateTime.Now - x.Value).TotalSeconds;
         if (x.Key == "belka" && age < 120) return "belka";
         if (x.Key == "lot" && age < 60) return "lot";
+        if (x.Key == "zawody" && age < 600) return "zawody";
         return "";
     }
 
@@ -1115,4 +1155,221 @@ class Model
         if (stage == 0) return P.qual != null ? P.qual.total : null;
         Seg a; return P.s.TryGetValue(stage, out a) ? a.total : null;
     }
+}
+
+// ---------------------------------------------------------------------- blokada "Kontynuuj" do czasu eksportu statystyk
+// Program (DSJ4-Live.ps1) wysyla "@@STAN {t: blokada, on: true, x, y, w, h, pid}", gdy na ekranie sa koncowe wyniki
+// (kwalifikacje, seria, konkurs), a statystyki nie sa jeszcze wyeksportowane, i "on: false", gdy plik powstal.
+// W tym czasie klikniecie lewym przyciskiem w prostokat przycisku Kontynuuj (oraz Enter i spacja) nie dociera do gry:
+// zatrzymuje je hak systemowy (WH_MOUSE_LL / WH_KEYBOARD_LL), ktory dziala tylko wtedy, gdy gra jest na wierzchu,
+// i jest zakladany tylko na czas blokady. Nad przyciskiem pojawia sie wtedy napis "Czekaj, eksportuje statystyki".
+// Gra nie moze sie zablokowac: blokada trwa najwyzej 15 s (potem 20 s przerwy), znika po zatrzymaniu programu
+// i po zamknieciu okna, a klikniecia programu (auto-eksport) i reszta ekranu dzialaja normalnie.
+class Blokada
+{
+    const int MaxSec = 15, CoolSec = 20;
+    readonly OknoGlowne gui;
+    readonly OverlayWindow label;
+    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 300 };
+    readonly HookProc mouseProc, keyProc;      // trzymane w polach: delegat haka nie moze zostac sprzatniety
+    IntPtr hookM = IntPtr.Zero, hookK = IntPtr.Zero;
+    volatile bool active;
+    Rectangle rect; int gamePid;
+    DateTime since, coolUntil = DateTime.MinValue, labelUntil = DateTime.MinValue;
+    bool mouseEaten; readonly HashSet<int> keysEaten = new HashSet<int>();
+    int eaten;
+    float sc = 1f;
+
+    public static void Start(OknoGlowne gui)
+    {
+        try { new Blokada(gui); }
+        catch (Exception e) { gui.AddLog(DateTime.Now.ToString("HH:mm:ss") + "  !!  Blokada Kontynuuj nie wystartowała: " + e.Message, Color.FromArgb(255, 190, 90)); }
+    }
+
+    Blokada(OknoGlowne gui)
+    {
+        this.gui = gui;
+        IntPtr old = DpiOn();
+        try { label = new OverlayWindow(); var h = label.Handle; try { SetWindowDisplayAffinity(h, 0x11); } catch { } }
+        finally { DpiOff(old); }
+        sc = Math.Max(0.6f, GetSystemMetrics(1) / 1080f);
+        mouseProc = MouseHook; keyProc = KeyHook;
+        tick.Tick += (s, e) => Tick();
+        gui.Stan += OnLocal;
+        gui.PsStopped += () => { try { gui.BeginInvoke((Action)(() => Off("program zatrzymany"))); } catch { } };
+        gui.FormClosed += (s, e) => { Unhook(); try { label.Dispose(); } catch { } };
+    }
+
+    void OnLocal(Dictionary<string, object> d)
+    {
+        if (Nakladka.Str(d, "t") != "blokada") return;
+        if (Nakladka.Str(d, "on").ToLowerInvariant() != "true") { Off(Nakladka.Str(d, "why")); return; }
+        var now = DateTime.Now;
+        if (now < coolUntil) return;
+        int x = (int)(Nakladka.Num(d, "x") ?? 0), y = (int)(Nakladka.Num(d, "y") ?? 0), w = (int)(Nakladka.Num(d, "w") ?? 0), h = (int)(Nakladka.Num(d, "h") ?? 0);
+        if (w < 20 || h < 10) return;
+        rect = new Rectangle(x, y, w, h);
+        gamePid = (int)(Nakladka.Num(d, "pid") ?? 0);
+        if (active) return;                       // ten sam ekran: tylko nowy prostokat przycisku
+        since = now; eaten = 0;
+        if (!Hook()) return;
+        active = true;
+        tick.Start();
+    }
+
+    void Tick()
+    {
+        var now = DateTime.Now;
+        if (active && (now - since).TotalSeconds > MaxSec)
+        {
+            coolUntil = now.AddSeconds(CoolSec);
+            Off("limit " + MaxSec + " s");
+            Log("Blokada Kontynuuj zdjęta po " + MaxSec + " s (statystyki nie zostały wyeksportowane). Kliknij w grze Eksportuj statystyki, jeśli chcesz mieć te wyniki na tablicy.", false);
+            return;
+        }
+        if (label.Visible && now > labelUntil) label.Hide();
+        if (!active && !label.Visible) tick.Stop();
+    }
+
+    void Off(string why)
+    {
+        bool was = active;
+        active = false;
+        Unhook();
+        if (was && eaten > 0 && why == "wyeksportowano")
+        {
+            // gracz probowal kliknac: krotko pokazujemy, ze juz mozna
+            ShowLabel("Statystyki wyeksportowane, możesz kliknąć Kontynuuj", Color.FromArgb(40, 200, 90), 2.5);
+            tick.Start();
+        }
+        else if (label.Visible) label.Hide();
+        if (was && eaten > 0) Log("Blokada Kontynuuj: zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " przed eksportem statystyk (" + why + ")", true);
+    }
+
+    bool GameOnTop()
+    {
+        if (gamePid == 0) return true;
+        try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return (int)pid == gamePid; } catch { return false; }
+    }
+
+    // ---------------------------------------------------------------- haki (watek okna, musza byc bardzo szybkie)
+    IntPtr MouseHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == 0x0201)          // WM_LBUTTONDOWN
+                {
+                    mouseEaten = false;
+                    var m = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+                    if (active && (m.flags & 1) == 0 && rect.Contains(m.x, m.y) && GameOnTop())   // flaga 1 = klik programu (auto-eksport)
+                    {
+                        mouseEaten = true; Eaten();
+                        return new IntPtr(1);
+                    }
+                }
+                else if (msg == 0x0202 && mouseEaten) { mouseEaten = false; return new IntPtr(1); }   // WM_LBUTTONUP do polknietego klikniecia
+            }
+        }
+        catch { }
+        return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+    }
+
+    IntPtr KeyHook(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                var k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+                int vk = (int)k.vk;
+                if (vk == 0x0D || vk == 0x20)      // Enter, spacja
+                {
+                    bool down = msg == 0x0100 || msg == 0x0104, up = msg == 0x0101 || msg == 0x0105;
+                    if (down && active && (k.flags & 0x10) == 0 && GameOnTop()) { if (keysEaten.Add(vk)) Eaten(); return new IntPtr(1); }
+                    if (up && keysEaten.Remove(vk)) return new IntPtr(1);
+                }
+            }
+        }
+        catch { }
+        return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+    }
+
+    void Eaten()
+    {
+        eaten++;
+        try { gui.BeginInvoke((Action)(() => { if (active) ShowLabel("Czekaj, program eksportuje statystyki…", Color.FromArgb(255, 176, 32), 3); })); } catch { }
+    }
+
+    bool Hook()
+    {
+        if (hookM != IntPtr.Zero) return true;
+        IntPtr mod = GetModuleHandle(null);
+        hookM = SetWindowsHookEx(14, mouseProc, mod, 0);      // WH_MOUSE_LL
+        if (hookM == IntPtr.Zero) { Log("Blokada Kontynuuj: nie udało się założyć haka myszy (błąd " + Marshal.GetLastWin32Error() + ")", false); return false; }
+        hookK = SetWindowsHookEx(13, keyProc, mod, 0);        // WH_KEYBOARD_LL (bez niego blokada dziala tylko na mysz)
+        return true;
+    }
+
+    void Unhook()
+    {
+        if (hookM != IntPtr.Zero) { try { UnhookWindowsHookEx(hookM); } catch { } hookM = IntPtr.Zero; }
+        if (hookK != IntPtr.Zero) { try { UnhookWindowsHookEx(hookK); } catch { } hookK = IntPtr.Zero; }
+        mouseEaten = false; keysEaten.Clear();
+    }
+
+    void ShowLabel(string text, Color accent, double sec)
+    {
+        labelUntil = DateTime.Now.AddSeconds(sec);
+        using (var f = new Font("Segoe UI", 16f * sc, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var measure = new Bitmap(1, 1))
+        using (var mg = Graphics.FromImage(measure))
+        {
+            float pad = 12 * sc, bar = 6 * sc;
+            var sz = mg.MeasureString(text, f);
+            int W = (int)Math.Ceiling(sz.Width + 2 * pad + bar), H = (int)Math.Ceiling(sz.Height + 2 * pad * 0.7f);
+            using (var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                using (var bg = new SolidBrush(Color.FromArgb(230, 14, 28, 70)))
+                using (var ab = new SolidBrush(accent))
+                using (var white = new SolidBrush(Color.White))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    g.FillRectangle(bg, 0, 0, W, H);
+                    g.FillRectangle(ab, 0, 0, bar, H);
+                    g.DrawString(text, f, white, bar + pad, pad * 0.7f);
+                }
+                // nad przyciskiem Kontynuuj, wysrodkowany na nim (nie zaslania samego przycisku)
+                int px = Math.Max(0, rect.X + (rect.Width - W) / 2), py = Math.Max(0, rect.Y - H - (int)(8 * sc));
+                IntPtr old = DpiOn();
+                try { label.SetBitmap(bmp, px, py); } finally { DpiOff(old); }
+            }
+        }
+        tick.Start();
+    }
+
+    void Log(string text, bool ok)
+    {
+        gui.AddLog(DateTime.Now.ToString("HH:mm:ss") + (ok ? "  OK  " : "  !!  ") + text, ok ? Color.FromArgb(110, 220, 140) : Color.FromArgb(255, 190, 90));
+    }
+
+    delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public int x, y; public uint mouseData, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct KBDLLHOOKSTRUCT { public uint vk, scan, flags, time; public IntPtr extra; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc fn, IntPtr mod, uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+    static IntPtr DpiOn() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { return IntPtr.Zero; } }
+    static void DpiOff(IntPtr old) { if (old == IntPtr.Zero) return; try { SetThreadDpiAwarenessContext(old); } catch { } }
 }

@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "15.12.2026-2"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-3"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -64,7 +64,7 @@ function Load-Config {
         }
         $changed = $true
     }
-    foreach ($def in @(@("admin", $cfg.nick), @("token", ""), @("zrzuty", $true), @("powtorka", $true), @("powtorka_kl_s", 12), @("auto_eksport", $true), @("powiadomienia_info", $false))) {
+    foreach ($def in @(@("admin", $cfg.nick), @("token", ""), @("zrzuty", $true), @("powtorka", $true), @("powtorka_kl_s", 12), @("auto_eksport", $true), @("blokada_kontynuuj", $true), @("powiadomienia_info", $false))) {
         if ($cfg.PSObject.Properties.Name -notcontains $def[0]) {
             $cfg | Add-Member -NotePropertyName $def[0] -NotePropertyValue $def[1] -Force; $changed = $true
         }
@@ -288,9 +288,11 @@ function Handle-File($cfg, [string]$path) {
     $readable = "$($KindLabel[$msg.kind]), seria $($msg.series): $jumpsTxt - $($msg.total) pkt, miejsce $($msg.place)/$($msg.field)"
     try {
         Post-Ntfy $cfg $cfg.pokoj "dsj4-live" $json
+        Gui-Stan ([ordered]@{ t = "zapis"; ok = $true; co = "wyniki"; kind = $msg.kind; series = $msg.series; total = $msg.total; place = $msg.place; final = $msg.final })
         if ($cfg.powiadomienia_info) { try { Post-Ntfy $cfg ($cfg.pokoj + "-info") "$($msg.nick): $($msg.hill)" $readable } catch {} }
         Log "${name}: wyslano - $readable" $true
     } catch {
+        Gui-Stan ([ordered]@{ t = "zapis"; ok = $false; co = "wyniki"; kind = $msg.kind })
         Log "${name}: odczytano, ale nie udalo sie wyslac ($($_.Exception.Message))" $false
     }
 }
@@ -583,12 +585,17 @@ function Send-Jump($cfg) {
     }
     try {
         Post-Ntfy $cfg $cfg.pokoj "dsj4-live" $json
+        # nakladka: "zapisano na tablicy" u gory ekranu gry (gracz nie musi patrzec w telefon)
+        Gui-Stan ([ordered]@{ t = "zapis"; ok = $true; co = "skok"; dist = $dist; total = $b.total; place = $b.place; fall = [bool]$b.fall })
         if ($cfg.powiadomienia_info) { try { Post-Ntfy $cfg ($cfg.pokoj + "-info") "$($cfg.nick): $($b.hill)" $txt } catch {} }
         Log $txt $true
         if ($cfg.zrzuty -and $img) {
             try { Post-Image $cfg $img $title } catch { Log "Nie udalo sie wyslac zrzutu ekranu ($($_.Exception.Message))" $false }
         }
-    } catch { Log "Odczytano skok, ale nie udalo sie wyslac ($($_.Exception.Message))" $false }
+    } catch {
+        Gui-Stan ([ordered]@{ t = "zapis"; ok = $false; co = "skok"; dist = $dist })
+        Log "Odczytano skok, ale nie udalo sie wyslac ($($_.Exception.Message))" $false
+    }
 }
 
 function Save-Diag($lay) {
@@ -647,14 +654,15 @@ function Hill-Info($cfg) {
     if ($Hub.tick % 15 -ne 0) { return }                 # co ok. 6 s, tylko poza skokiem
     $lay = @(Get-Layouts)[0]
     if (-not (Menu-Header $lay)) { return }
-    if (-not $Scr.winocr) { Send-State $cfg "menu"; return }   # gracz jest w menu gry (np. przed konkursem)
+    if (-not $Scr.winocr) { if (-not (In-Comp)) { Send-State $cfg "menu" }; return }   # gracz jest w menu gry (np. przed konkursem)
     $bh = Grab $lay 20 100 1300 45
     try { $title = Ocr-Text $bh } finally { $bh.Dispose() }
     $ft = Fold $title
     # "Menu glowne": zaden konkurs nie jest odpalony, tablica nie zgaduje skoczni
     if ($ft -match 'menu\s*g\S*wne') { Send-State $cfg "menu" "" ([ordered]@{ scr = "glowne" }); return }
+    # ekran wynikow miedzy skokami innych zawodnikow (kwalifikacje/seria trwa): gracz dalej jest w zawodach
+    if ($ft -notmatch 'nastepne') { if (-not (In-Comp)) { Send-State $cfg "menu" }; return }
     Send-State $cfg "menu"
-    if ($ft -notmatch 'nastepne') { return }
     $m = [regex]::Match($title, '(?i):\s*(.+?(?:HS|K)\s?\d+)')
     if (-not $m.Success) { return }
     $hill = $m.Groups[1].Value.Trim()
@@ -714,9 +722,44 @@ function Exp-Log([string]$why, [bool]$ok = $false) {
     $Exp.said += $why
     Log "Auto-eksport: $why" $ok
 }
+# Blokada "Kontynuuj": dopoki program nie wyeksportuje statystyk z koncowych wynikow (kwalifikacje, seria, konkurs),
+# okno programu (Deluxe Ski Jump 4 - Live.exe) polyka klikniecie w przycisk Kontynuuj (i Enter/spacje w grze).
+# Program wysyla tylko "wlacz/wylacz" z prostokatem przycisku (piksele ekranu); okno samo pilnuje limitu czasu,
+# wiec gra nie moze sie zablokowac: najwyzej 15 s, potem przerwa, a wyjscie z ekranu wynikow albo zatrzymanie programu zdejmuje blokade.
+$Blk = @{ on = $false; skip = $false; at = [datetime]::MinValue; rect = $null }
+function Blk-Enabled($cfg) { return ($env:DSJ4_GUI -eq "1" -and $cfg.auto_eksport -and $cfg.blokada_kontynuuj -ne $false) }
+function Blk-On($cfg, $lay, [string]$why) {
+    if ($Blk.on -or -not (Blk-Enabled $cfg)) { return }
+    # lewy przycisk na dole ekranu wynikow (Kontynuuj); Kontynuuj-Rect moze go poprawic po odczycie napisow
+    $r = $Blk.rect; if (-not $r) { $r = @(100, 994, 410, 58) }
+    $Blk.on = $true; $Blk.at = Get-Date
+    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = $why })
+}
+function Blk-Off([string]$why, [bool]$skip = $true) {
+    if ($skip) { $Blk.skip = $true }
+    if (-not $Blk.on) { return }
+    $Blk.on = $false
+    Gui-Stan ([ordered]@{ t = "blokada"; on = $false; why = $why })
+}
+# ktory przycisk to Kontynuuj (raz na ekran wynikow, przed kliknieciem Eksportuj): lewy albo prawy
+function Kontynuuj-Rect($lay) {
+    foreach ($r in @(@(100, 994, 410, 58), @(812, 994, 356, 58))) {
+        $bmp = Grab $lay ($r[0] + 20) 1001 ($r[2] - 40) 42
+        try { $t = Fold (Ocr-Text $bmp) } finally { $bmp.Dispose() }
+        if ($t -match 'kontyn|dalej|continue') { return $r }
+    }
+    return $null
+}
 function Auto-Export($cfg) {
     $Exp.tick = $Exp.tick + 1
-    if ($Exp.tick % 2 -ne 0) { return }
+    if ($Exp.tick % 2 -ne 0) {
+        # szybkie sprawdzenie co 0,4 s: ekran wynikow (po kolorach) = od razu blokujemy Kontynuuj, napisy sprawdzimy za chwile
+        if ($Blk.on -or $Blk.skip -or -not (Blk-Enabled $cfg) -or -not $Scr.winocr) { return }
+        if (-not $Scr.gamePid -or [DsjWin]::ForegroundPid() -ne $Scr.gamePid) { return }
+        $lay0 = @(Get-Layouts)[0]
+        if (Results-Screen $lay0) { Blk-On $cfg $lay0 "ekran wynikow" }
+        return
+    }
     if (-not $Scr.winocr) { if (-not $Exp.noOcr) { $Exp.noOcr = $true; Log "Auto-eksport nie dziala: brak rozpoznawania tekstu Windows" $false }; return }
     $fg = [DsjWin]::ForegroundPid()
     # gra na wierzchu: zapamietany proces gry albo (gdy program wystartowal przy menu) proces o nazwie gry
@@ -726,18 +769,22 @@ function Auto-Export($cfg) {
     }
     $lay = @(Get-Layouts)[0]
     $byColor = Results-Screen $lay
+    if (-not $byColor) { Blk-Off "koniec ekranu wynikow" $false; $Blk.skip = $false }
+    # blokada nie dluzej niz 12 s (okno programu i tak zdejmuje ja po 15 s)
+    if ($Blk.on -and ((Get-Date) - $Blk.at).TotalSeconds -gt 12) { Blk-Off "limit czasu"; Exp-Log "blokada Kontynuuj zdjeta po 12 s bez eksportu" $false }
     # ekran wynikow po kolorach: sprawdzamy co ok. 0,8 s (gracz potrafi szybko kliknac Kontynuuj); inaczej co ok. 4 s po napisie
     if (-not $byColor -and $Exp.tick % 10 -ne 0) { return }
     # po kliknieciu: czy gra zapisala plik? jesli nie w ciagu ok. 4 s, klikamy jeszcze raz (najwyzej 3 razy)
     if ($Exp.handled -and $Exp.fileSeen) {
         # ten ekran juz wyeksportowany; co ok. 4 s sprawdzamy nizej tytul: inny tytul = nowy ekran wynikow
         # (wczesniej program po pierwszym eksporcie juz nigdy nie klikal, az do zmiany okna)
-        if ($Exp.tick % 10 -ne 0) { return }
+        # (zaraz po pojawieniu sie ekranu wynikow, gdy Kontynuuj jest zablokowane, sprawdzamy od razu)
+        if ($Exp.tick % 10 -ne 0 -and -not $Blk.on) { return }
     } elseif ($Exp.handled) {
         $newf = @(Get-ChildItem -LiteralPath $folder -Filter *.txt -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Exp.clickAt.AddSeconds(-1) })
-        if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
+        if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Blk-Off "wyeksportowano"; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
         if (((Get-Date) - $Exp.clickAt).TotalSeconds -lt 4) { return }
-        if ($Exp.clicks -ge 3) { Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
+        if ($Exp.clicks -ge 3) { Blk-Off "brak pliku"; Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
         $Exp.handled = $false
         Log "Auto-eksport: po kliknieciu nie ma nowego pliku - klikam jeszcze raz" $false
     }
@@ -748,6 +795,7 @@ function Auto-Export($cfg) {
     $ft = Fold $title
     if ($ft -match 'klasyfik|puchar|swiata' -and $ft -notmatch 'wynik') {
         if ($byColor) { Exp-Log "to nie koncowe wyniki ('$title') - czekam" $true }
+        Blk-Off "nie koncowe wyniki"
         return
     }
     $final = $ft -match 'wynik'
@@ -756,30 +804,35 @@ function Auto-Export($cfg) {
         $bmp = Grab $lay 518 1001 284 42
         try { $mid = ((Ocr-Text $bmp) -replace '\s+', ' ').Trim() } finally { $bmp.Dispose() }
         if ((Fold $mid) -notmatch 'ekspor|ksport|statys|tystyk|eksp') {
-            if ($byColor) { Exp-Log "ekran wynikow po kolorach, ale nie widze Eksportuj (tytul: '$title', przycisk: '$mid')" }
+            if ($byColor) { Exp-Log "ekran wynikow po kolorach, ale nie widze Eksportuj (tytul: '$title', przycisk: '$mid')"; Blk-Off "brak Eksportuj" }
             else { Exp-Reset }
             return
         }
         $bn = Grab $lay 60 958 1100 38
         try { $nxt = Ocr-Text $bn } finally { $bn.Dispose() }
-        if ((Fold $nxt) -match 'nastepny') { Exp-Log "seria jeszcze trwa ('$nxt') - czekam na koncowe wyniki" $true; return }
+        if ((Fold $nxt) -match 'nastepny') { Exp-Log "seria jeszcze trwa ('$nxt') - czekam na koncowe wyniki" $true; Blk-Off "seria trwa"; return }
     } elseif (-not $byColor) {
         $bmp = Grab $lay 518 1001 284 42
         try { $mid = ((Ocr-Text $bmp) -replace '\s+', ' ').Trim() } finally { $bmp.Dispose() }
         if ((Fold $mid) -notmatch 'ekspor|ksport|statys|tystyk|eksp') { return }
     }
-    if ($title -eq $Exp.title -and $Exp.fileSeen) { return }   # ten ekran juz wyeksportowany
+    if ($title -eq $Exp.title -and $Exp.fileSeen) { Blk-Off "juz wyeksportowano"; return }   # ten ekran juz wyeksportowany
     if ($Exp.title -and $title -ne $Exp.title) {
         # nowy ekran wynikow (np. po kwalifikacjach wyniki serii albo koncowe): od nowa
         $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.handled = $false
     }
-    if ($Exp.clicks -ge 3) { return }
+    if ($Exp.clicks -ge 3) { Blk-Off "brak pliku"; return }
+    if ($Exp.clicks -eq 0 -and (Blk-Enabled $cfg)) {
+        $kr = $null; try { $kr = Kontynuuj-Rect $lay } catch {}
+        if ($kr -and (-not $Blk.rect -or $kr[0] -ne $Blk.rect[0])) { $Blk.rect = $kr; if ($Blk.on) { $Blk.on = $false; Blk-On $cfg $lay "przycisk Kontynuuj odczytany" } }
+    }
+    $Blk.skip = $false; Blk-On $cfg $lay "eksport"
     $cx = [int](660 * $lay.sx); $cy = [int](1022 * $lay.sy)
     [DsjWin]::ClickStay($cx, $cy)
     $Exp.handled = $true; $Exp.clicks = $Exp.clicks + 1; $Exp.clickAt = Get-Date; $Exp.fileSeen = $false; $Exp.title = $title
     Log "Ekran wynikow: kliknieto Eksportuj statystyki ('$title')" $true
 }
-function Exp-Reset { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.title = "" }
+function Exp-Reset { $Exp.handled = $false; $Exp.left = ""; $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.title = ""; Blk-Off "gra nie na wierzchu albo inny ekran" $false; $Blk.skip = $false }
 
 # Start skoczka: licznik w prawym gornym rogu (10.0, 9.6 ...) zatrzymuje sie, gdy skoczek rusza z belki.
 # Wtedy wysylamy belke (takze po zmianie trenera) i sile wiatru, zeby tablica policzyla odleglosc "do pokonania".
@@ -823,6 +876,26 @@ function Send-State($cfg, [string]$st, [string]$hill = "", $extra = $null) {
     if ($extra) { foreach ($k in $extra.Keys) { $msg[$k] = $extra[$k] } }
     $msg.uid = Sha1 ("state|" + $cfg.nick + "|" + $st + "|" + $msg.ts)
     try { Post-Ntfy $cfg $cfg.pokoj "dsj4-live" ($msg | ConvertTo-Json -Compress) } catch {}
+}
+# Gracz wszedl do zawodow (kwalifikacje albo seria, skacza inni): pasek skoku widac, a nasz skoczek jeszcze nie siedzi na belce.
+# Wysylamy stan "zawody" ze skocznia raz po wejsciu (z menu) i co 5 min, dopoki stan sie nie zmieni (tablica trzyma stan 10 min),
+# zeby tablica od razu pokazala "w zawodach (kwalifikacje), czeka na swoj skok" zamiast "nastepny konkurs".
+$Zaw = @{ n = 0; at = [datetime]::MinValue }
+function In-Comp { return ($State.last -like "zawody|*" -and ((Get-Date) - $Zaw.at).TotalMinutes -lt 15) }
+function InComp-Watch($cfg, $lay) {
+    $Zaw.n = $Zaw.n + 1
+    if ($Zaw.n -lt 3 -or ($Zaw.n - 3) % 5 -ne 0) { return }      # pasek widac od ok. 1 s; potem sprawdzamy co ok. 2 s
+    $isZ = $State.last -like "zawody|*"
+    if (-not ($isZ -or $State.last -eq "" -or $State.last -like "menu|*")) { return }   # po starcie/skoku: inne stany
+    if ($isZ -and ((Get-Date) - $Zaw.at).TotalMinutes -lt 5) { return }
+    $h = $Run.hill
+    if ($null -eq $h -or -not ($h.hs -or $h.hill)) { $h = Read-HillNow $lay }
+    if (-not $h.hs -and -not $h.hill) { return }                  # bez skoczni u gory ekranu to nie ekran skoku
+    $Run.hill = $h
+    if ($isZ) { $State.last = "" }                                # ponowienie co 5 min
+    $Zaw.at = Get-Date
+    Send-State $cfg "zawody" $h.hill ([ordered]@{ hs = $h.hs; scr = "zawody" })
+    if (-not $isZ) { Log "W zawodach: $($h.hill) - tablica pokazuje, ze czekasz na swoj skok" $true }
 }
 # skocznia z gornej linii ekranu skoku: HS wzorcami cyfr, nazwa przez Windows OCR
 function Read-HillNow($lay) {
@@ -878,6 +951,7 @@ function Run-Watch($cfg, $lay) {
     # odliczanie leci (wartosc maleje): skoczek siedzi na belce; raz na odliczanie sprawdzamy, czy to my
     if (-not $Run.seen -and $null -ne $Run.prev -and $v -lt $Run.prev) {
         $Run.seen = $true
+        Blk-Off "odliczanie na belce" $false; $Blk.skip = $false
         if ($Exp.fileSeen) { Exp-Reset }
         $mine = $true
         if ($Scr.winocr) { $bn0 = Grab $lay 125 1013 560 44; try { $Run.nameTxt = Ocr-Text $bn0; $mine = Is-MyName $Run.nameTxt $cfg.skoczek } finally { $bn0.Dispose() } }
@@ -988,6 +1062,7 @@ function Screen-Tick($cfg) {
             if ([DsjReplay]::Running) { [DsjReplay]::Clear() }
             $Jmp.baseCount = $null; $Jmp.startGate = $null; $Jmp.startChange = $null; $Jmp.juryFrom = $null
             $Run.prev = $null; $Run.same = 0; $Run.sent = $false; $Run.f = $null; $Run.a = 0; $Run.frozen = $null; $Run.seen = $false; $Run.mine = $false; $Run.started = $false; $Run.hill = $null; $Run.nameTxt = ""
+            $Zaw.n = 0
             if ($cfg.auto_eksport) { try { Auto-Export $cfg } catch { Log-Err "eksport" $_ } }
             try { Hill-Info $cfg } catch { Log-Err "menu" $_ }
             try { Game-Rec $cfg } catch { Log-Err "rekordy" $_ }
@@ -1004,6 +1079,7 @@ function Screen-Tick($cfg) {
             $sg2 = Read-GateLine $found; $Jmp.startGate = $sg2.gate; $Jmp.startChange = $sg2.change
         }
         Run-Watch $cfg $found
+        if (-not $Run.mine -and -not $Run.sent) { try { InComp-Watch $cfg $found } catch { Log-Err "zawody" $_ } }
         if ($null -eq $Jmp.baseCount) {
             # pasek wlasnie sie pojawil (rozbieg): zapamietujemy belke startowa, zanim trener ja zmieni
             $Jmp.baseCount = $n

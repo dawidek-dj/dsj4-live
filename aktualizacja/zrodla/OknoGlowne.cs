@@ -26,7 +26,8 @@ class OknoGlowne : Form
     public bool IsAdmin;
     public Action Restart;
     public Action<Panel> FillSettings;   // buduje formularz ustawien w zakladce
-    public Action<Dictionary<string, object>> Stan;   // nakladka na ekran gry dostaje ten sam stan
+    public Action<Dictionary<string, object>> Stan;   // nakladka na ekran gry i blokada Kontynuuj dostaja ten sam stan
+    public Action PsStopped;                           // program w tle sie zatrzymal (blokada Kontynuuj sie zdejmuje)
     TabControl tabs; TabPage tSet; Panel setPanel;
 
     Label statusBig, statusSub, verLbl, connLbl, nickLbl;
@@ -212,6 +213,7 @@ class OknoGlowne : Form
         ps.Exited += (s, e) =>
         {
             AddLog("— program zatrzymany —", Color.Gray);
+            if (PsStopped != null) try { PsStopped(); } catch { }
             SetStatus("Program zatrzymany", "Kliknij „Uruchom ponownie” albo zamknij okno.", Color.Gray);
         };
         ps.Start();
@@ -268,6 +270,13 @@ class OknoGlowne : Form
         if (Stan != null) try { Stan(d); } catch { }
         string t = S(d, "t");
         if (t == "state" && S(d, "st") == "wyniki") return;   // ekran wynikow gry: tylko dla nakladki
+        if (t == "blokada") return;                           // blokada Kontynuuj: tylko dla okna blokady
+        if (t == "zapis")
+        {
+            if (S(d, "ok").ToLowerInvariant() != "true") SetStatus("Nie wysłano na tablicę", "Sprawdź internet. Szczegóły w zakładce Dziennik.", Warn);
+            else if (S(d, "co") == "skok") SetStatus("Po skoku", S(d, "dist") + " m   ·   nota " + S(d, "total") + "   ·   zapisano na tablicy", Ok);
+            return;
+        }
         if (t == "hello")
         {
             SetStatus("Gotowy, czekam na grę", "Włącz Deluxe Ski Jump 4. Wyniki polecą na tablicę same.", Ok);
@@ -279,6 +288,7 @@ class OknoGlowne : Form
             string st = S(d, "st"), hill = S(d, "hill");
             var x = d.ContainsKey("x") ? d["x"] as Dictionary<string, object> : null;
             if (st == "menu") SetStatus("W menu gry", hill != "" ? "Następny konkurs: " + hill : (S(x, "scr") == "glowne" ? "Menu główne" : "Przed konkursem"), Color.FromArgb(90, 120, 200));
+            else if (st == "zawody") SetStatus("W zawodach", (hill != "" ? hill + "   ·   " : "") + "skaczą inni, czekam na Twój skok", Color.FromArgb(90, 120, 200));
             else if (st == "belka")
             {
                 string sub = hill;
@@ -314,7 +324,7 @@ class OknoGlowne : Form
             string wp = Signed(d, "wind_pts");
             jWind.Text = wp == "" ? "–" : wp + " pkt";
             jWhen.Text = "o " + DateTime.Now.ToString("HH:mm");
-            SetStatus("Po skoku", S(d, "dist") + " m   ·   nota " + S(d, "total") + "   ·   wysłano na tablicę", Ok);
+            SetStatus("Po skoku", S(d, "dist") + " m   ·   nota " + S(d, "total") + "   ·   wysyłam na tablicę", Ok);
         }
     }
 }
