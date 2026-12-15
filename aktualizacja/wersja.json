@@ -1,6 +1,7 @@
 {
   "wersja": "15.12.2026-7",
   "opis": [
+    "Nakładka pokazuje w grze, kto jest w sesji: przy starcie napis u góry „W sesji: Tomek (w zawodach)” albo „Na razie jesteś w sesji sam”, a gdy kolega włączy program, napis „Tomek dołączył do sesji”. W pasku rywala gracz nieaktywny od 20 min ma dopisek „nie ma go teraz w sesji”.",
     "Po końcowych wynikach konkursu (po eksporcie) Kontynuuj czeka, aż kolega z sesji też skończy ten konkurs i jego wyniki końcowe trafią na tablicę. Nad przyciskiem widać, na kogo czekasz i ile skoków już oddał. Blokada sama znika, gdy kolega skończy. Bezpieczne wyjście: 5 kliknięć w Kontynuuj = pomiń, najwyżej 15 min, a gdy kolega nic nie wysłał od 20 min (wyszedł), program nie czeka. Wyłącznik w Ustawieniach.",
     "Po Twoim skoku gra nie przyjmuje kliknięć ani Enter/spacji/Esc, dopóki wynik nie trafi na tablicę (zwykle 2–4 s, najwyżej 12 s). Kliknięcie w tym czasie pokazuje „Czekaj, zapisuję skok na tablicy…”. Wyłącznik w Ustawieniach.",
     "Kontynuuj na końcowych wynikach kwalifikacji i konkursu jest zablokowane, dopóki statystyki nie zostaną wyeksportowane, a ramka Eksportuj miga od pojawienia się ekranu. Gdy auto-eksport nie zadziała, kliknij Eksportuj sam (blokada najwyżej 45 s). Gdy Eksportuj jest szary (np. po 1. serii), Kontynuuj jest wolne.",

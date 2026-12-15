@@ -190,6 +190,9 @@ class Nakladka
             var ev = model.Add(d, live);
             if (!live) return;
             if (ev != null && !ev.res && ev.nick != me && optRival) RivalToast(ev);
+            // kolega wlaczyl program: napis u gory ekranu gry
+            string nk = Str(d, "nick");
+            if (Str(d, "t") == "hello" && nk != "" && nk != me && (optNote || optPill)) Info(nk + " dołączył do sesji (program włączony)", PillDone, 8);
             Refresh();
             RefreshPill();
         }
@@ -205,6 +208,8 @@ class Nakladka
         try
         {
             string t = Str(d, "t");
+            // pierwszy odczyt ekranu gry po starcie: kto jeszcze jest w sesji
+            if (!sessionShown && (t == "state" || t == "hill" || t == "run") && (optNote || optPill)) { sessionShown = true; SessionInfo(); }
             if (t == "state")
             {
                 string st = Str(d, "st");
@@ -231,6 +236,34 @@ class Nakladka
         }
         catch { }
         finally { work.Stop(); }
+    }
+
+    bool sessionShown;
+    void SessionInfo()
+    {
+        var on = new List<string>();
+        foreach (var n in model.Recent(me, 20))
+        {
+            string live = model.LiveState(n);
+            int ago = model.SeenAgoMin(n);
+            on.Add(n + (live == "belka" ? " (na belce)" : live == "lot" ? " (skacze)" : live == "zawody" ? " (w zawodach)" : ago <= 1 ? " (aktywny teraz)" : " (aktywny " + ago + " min temu)"));
+        }
+        if (on.Count > 0) Info("W sesji: " + string.Join(", ", on.ToArray()), PillDone, 8);
+        else
+        {
+            var old = model.Connected(me).ToList();
+            Info(old.Count > 0 ? "Kolega nie jest teraz w sesji (" + string.Join(", ", old.Select(n => n + ": ostatnio " + model.SeenAgoMin(n) + " min temu").ToArray()) + "). Pokażę, gdy dołączy."
+                : "Na razie jesteś w sesji sam. Pokażę, gdy kolega dołączy.", PillWait, 8);
+        }
+    }
+    // krotki napis u gory ekranu gry (to samo miejsce co "Zapisano na tablicy")
+    void Info(string txt, Color col, double sec)
+    {
+        noteTxt = txt; noteDet = ""; noteCol = col;
+        noteUntil = DateTime.Now.AddSeconds(sec);
+        noteTimer.Stop(); noteTimer.Interval = (int)(noteUntil - DateTime.Now).TotalMilliseconds + 50; noteTimer.Start();
+        Log("Nakładka: " + txt, true);
+        RefreshPill();
     }
 
     // gra jest na wierzchu, gdy skoczek siedzi na belce: zapamietujemy jej proces (pasek chowa sie po Alt+Tab)
@@ -385,6 +418,8 @@ class Nakladka
             }
             else if (rp != null && rp.P.done)
                 res.Add(new KeyValuePair<Color, string>(PillWait, n + ": zakończył ten konkurs"));
+            else if (model.SeenAgoMin(n) > 20)
+                res.Add(new KeyValuePair<Color, string>(PillWait, n + ": nie ma go teraz w sesji (ostatnio " + model.SeenAgoMin(n) + " min temu)"));
             else
                 res.Add(new KeyValuePair<Color, string>(PillWait, n + " · " + stage + ": jeszcze nie skakał" + (live == "zawody" ? " (już w zawodach)" : "")));
         }
@@ -868,6 +903,11 @@ class Model
     {
         double lim = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds - minutes * 60;
         return seen.Where(kv => kv.Key != me && kv.Key != "" && kv.Value >= lim).Select(kv => kv.Key).OrderBy(x => x);
+    }
+    public int SeenAgoMin(string nick)
+    {
+        double t; if (!seen.TryGetValue(nick, out t)) return -1;
+        return Math.Max(0, (int)(((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds - t) / 60));
     }
     // stan na zywo liczony od chwili odebrania (zegary komputerow moga sie roznic)
     public string LiveState(string nick)
