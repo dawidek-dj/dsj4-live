@@ -6,16 +6,14 @@ program u każdego z was wysyła wyniki przez internet do wspólnego pokoju
 (serwer ntfy.sh). Tablica czyta je stamtąd. Nie ma znaczenia, gdzie jesteście,
 wystarczy internet. Trzeba tylko raz wrzucić stronę tablicy do internetu.
 
-Sposób 1: GitHub Pages (masz już konto na GitHubie)
----------------------------------------------------
-1. Zaloguj się na github.com i kliknij "New repository".
-   Nazwa: dsj4-live, zaznacz "Public", kliknij "Create repository".
-2. Kliknij "uploading an existing file" i przeciągnij plik:
-   program\tablica\index.html  ->  "Commit changes".
-3. Wejdź w Settings -> Pages. W "Branch" wybierz "main" i "/ (root)", kliknij Save.
-4. Po 1-2 minutach strona działa pod adresem:
+Sposób 1: GitHub Pages (tak jest teraz ustawione)
+-------------------------------------------------
+Tablica działa pod adresem:
 
-   https://TWOJA-NAZWA.github.io/dsj4-live/
+   https://dawidek-dj.github.io/ds-x-j4-live/
+
+Wrzuca ją tam samo GitHub (repozytorium ds-x-j4-live, publiczne, bez opisu).
+Nic nie musisz wgrywać ręcznie.
 
 Sposób 2: Netlify Drop
 ----------------------
@@ -24,27 +22,23 @@ i przeciągnij folder program\tablica. Dostaniesz adres typu
 https://cos-tam.netlify.app
 
 AKTUALIZACJE PROGRAMU ("Deluxe Ski Jump 4 - Live.exe")
--------------------------------------
-Program u Ciebie i u kolegi pobiera nowe wersje sam, z Twojego repozytorium
-dsj4-live na GitHubie (folder "aktualizacja" i plik index.html).
+-----------------------------------------------------
+Kod programu leży w Twoim PRYWATNYM repozytorium dsj4-live. Program u Ciebie i u kolegi
+pobiera nowe wersje z publicznego repozytorium ds-x-j4-live, w którym są tylko spakowane
+pliki i strona tablicy (bez opisu, nie da się go znaleźć po nazwie gry).
 Nowa wersja trafia do Was obu w chwili, gdy klikniesz "Merge" w pull requeście
-od Claude'a. Przy następnym uruchomieniu "Deluxe Ski Jump 4 - Live.exe" każdy z Was ją dostanie.
-Nie trzeba już wysyłać koledze paczek zip.
-Hasło admina (do okienka "Kim jesteś?") dostałeś w czacie. Nie zapisuj go
-w repozytorium, bo repozytorium jest publiczne.
-Repozytorium musi zostać publiczne, inaczej program kolegi nie pobierze aktualizacji.
-
-WAŻNE PRZY KAŻDEJ AKTUALIZACJI
-------------------------------
-Podmień w repozytorium na GitHubie plik index.html na nowy z program\tablica\index.html
-(Add file -> Upload files -> przeciągnij -> Commit changes). Po 1-2 minutach odśwież stronę w telefonie.
-Na komputerze uruchom ponownie START.bat.
+od Claude'a: GitHub sam przepisze ją do ds-x-j4-live (zakładka Actions -> "publikuj").
+Przy następnym uruchomieniu "Deluxe Ski Jump 4 - Live.exe" każdy z Was ją dostanie.
+Hasło admina (do okienka "Kim jesteś?") dostałeś w czacie. Nie zapisuj go w repozytorium.
+Repozytorium ds-x-j4-live musi zostać publiczne, inaczej program kolegi nie pobierze aktualizacji.
+Gdy w Actions "publikuj" świeci na czerwono z błędem o PUBLIC_REPO_TOKEN, token wygasł:
+zrób nowy (tak samo jak za pierwszym razem) i podmień sekret.
 
 Linki do tablicy (komputer i telefon)
 -------------------------------------
 START.bat sam otwiera tablicę z GitHuba z Twoim prywatnym linkiem, np.:
 
-  https://dawidek-dj.github.io/dsj4-live/?pokoj=dsj4-xxxxxxxx&k=TWOJ-KLUCZ
+  https://dawidek-dj.github.io/ds-x-j4-live/?pokoj=dsj4-xxxxxxxx&k=TWOJ-KLUCZ
 
 Końcówka "k=..." to Twój tajny klucz (program losuje go sam i zapisuje w
 program\ustawienia.json w polu "klucz"). Link wyświetla się też w oknie programu:

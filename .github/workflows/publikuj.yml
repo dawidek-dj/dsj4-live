@@ -1,0 +1,40 @@
+# Po kazdym merge do main: buduje "nieme" publiczne repo dawidek-dj/ds-x-j4-live
+# (tablica dla GitHub Pages + spakowane pliki aktualizacji) i wypycha je tam.
+# Potrzebny sekret PUBLIC_REPO_TOKEN: fine-grained token z prawem "Contents: Read and write"
+# tylko do repo ds-x-j4-live.
+name: publikuj
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publikuj
+  cancel-in-progress: false
+jobs:
+  publikuj:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zbuduj publiczna zawartosc
+        run: python3 narzedzia/publikuj.py "$RUNNER_TEMP/pub"
+      - name: Wypchnij do publicznego repo
+        env:
+          TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          PUB: dawidek-dj/ds-x-j4-live
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Brak sekretu PUBLIC_REPO_TOKEN - publiczne repo nie zostalo zaktualizowane."
+            exit 1
+          fi
+          git clone --quiet "https://x-access-token:${TOKEN}@github.com/${PUB}.git" "$RUNNER_TEMP/repo"
+          cd "$RUNNER_TEMP/repo"
+          git checkout -q -B main
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a "$RUNNER_TEMP/pub/." .
+          git add -A
+          if git diff --cached --quiet; then echo "Bez zmian."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "aktualizacja"
+          git push -q origin main
+          echo "Opublikowano."

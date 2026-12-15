@@ -1,12 +1,22 @@
 # Aktualizacje programu DSJ4 Live
 
+To repozytorium (kod) jest prywatne. Gracze pobierają aktualizacje z publicznego, „niemego” repo
+`dawidek-dj/ds-x-j4-live`, które buduje `narzedzia/publikuj.py`, a wypycha workflow
+`.github/workflows/publikuj.yml` po każdym merge do `main` (sekret `PUBLIC_REPO_TOKEN`).
+W publicznym repo jest tylko: `index.html` (tablica na GitHub Pages, `noindex`, nazwy zapisane kodami znaków),
+`u/m.gz` (ten manifest, spakowany) i `u/<skrót>.gz` (spakowane pliki programu), bez README, opisu i tematów.
+Skrypt kończy się błędem, gdy w jawnym pliku zostanie „dsj”, „deluxe” albo „ski jump”.
+
 DSJ4-Live.exe (starter) przy każdym uruchomieniu:
 
-1. pyta GitHub API o najnowszy commit gałęzi `main` tego repozytorium,
-2. czyta `aktualizacja/wersja.json` z tego commita,
-3. porównuje skróty plików (git blob SHA z `git/trees`) z plikami na komputerze,
-4. pobiera tylko zmienione pliki z `raw.githubusercontent.com/<commit>/...`,
+1. pyta GitHub API o najnowszy commit gałęzi `main` publicznego repo (gdy się nie uda: tego repo, dopóki jest publiczne),
+2. czyta `u/m.gz` z tego commita (w starym repo: `aktualizacja/wersja.json`),
+3. porównuje skróty plików (git blob SHA rozpakowanego pliku, pole `sha` w manifeście) z plikami na komputerze,
+4. pobiera tylko zmienione pliki z `raw.githubusercontent.com/<commit>/...` i rozpakowuje je,
 5. uruchamia `program/DSJ4-Live.ps1` w tym samym oknie.
+
+Adres tablicy: `https://dawidek-dj.github.io/ds-x-j4-live/`. Stary adres (`.../dsj4-live/`) w ustawieniach gracza
+program i starter same zamieniają na nowy.
 
 Pierwsze uruchomienie pyta o rolę (gracz / admin z hasłem) i zapisuje ją w
 `program/instalacja.json`. Gracz ma w `ustawienia.json` pole `admin` = nick admina
@@ -22,7 +32,7 @@ z `wersja.json`; admin ma tam swój nick.
 - Nowy plik dla graczy: dopisz go do `pliki`. `"rola": "admin"` = tylko u admina,
   `"tylko_gdy_brak": true` = nie nadpisuj (np. douczone wzorce wiatru).
 - Nigdy nie dodawaj `ustawienia.json`, `moja_tablica.html`, `licznik.json`, `opcje.json`,
-  `instalacja.json`: to pliki gracza. Repozytorium jest publiczne: bez kodów pokoju, kluczy, tokenów, hasła.
+  `instalacja.json`: to pliki gracza. Publiczne repo dostaje te pliki (spakowane): bez kodów pokoju, kluczy, tokenów, hasła.
 
 ## Starter
 

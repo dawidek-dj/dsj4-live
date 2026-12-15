@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "15.12.2026-1"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-2"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -34,7 +34,7 @@ function Key-Hash([string]$s) {
     try { $d = $h.ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) } finally { $h.Dispose() }
     return ((($d | ForEach-Object { $_.ToString("x2") }) -join "").Substring(0, 16))
 }
-$DefaultBoard = "https://dawidek-dj.github.io/dsj4-live/"
+$DefaultBoard = "https://dawidek-dj.github.io/ds-x-j4-live/"
 
 function Load-Config {
     $cfg = Get-Content -LiteralPath $CfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -78,6 +78,8 @@ function Load-Config {
     if ($cfg.PSObject.Properties.Name -notcontains "kwalifikacje") { $cfg | Add-Member -NotePropertyName "kwalifikacje" -NotePropertyValue $true -Force; $changed = $true }
     # tablica: pusto = wersja z GitHuba; "lokalna" = plik moja_tablica.html na tym komputerze
     if (-not $cfg.tablica) { $cfg.tablica = $DefaultBoard; $changed = $true }
+    # stary adres tablicy (repo przeniesione): zamieniamy na nowy
+    if ($cfg.tablica -like "*dawidek-dj.github.io/dsj4-live*") { $cfg.tablica = $DefaultBoard; $changed = $true }
     if ($changed) {
         [IO.File]::WriteAllText($CfgPath, ($cfg | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
     }

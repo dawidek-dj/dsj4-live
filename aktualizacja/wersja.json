@@ -1,6 +1,7 @@
 {
-  "wersja": "15.12.2026-1",
+  "wersja": "15.12.2026-2",
   "opis": [
+    "Aktualizacje programu i tablica w internecie przeniesione pod nowy adres (dawidek-dj.github.io/ds-x-j4-live). Program sam przechodzi na nowy adres, Twój link do tablicy też się zmieni. Nic nie musisz robić.",
     "Auto-eksport statystyk działa po każdym ekranie wyników, nie tylko po pierwszym: wyniki kwalifikacji, serii i końcowe wyniki każdego konkursu trafiają na tablicę (wcześniej po pierwszym eksporcie program już nie klikał).",
     "Poprawka błędu „Exception calling Avg … Nieprawidłowe dojście”: gdy Windows na chwilę zabierze dostęp do ekranu (blokada, okno UAC, zmiana trybu gry), program czeka i sam wznawia odczyt, a skok w trakcie nie przepada. Dziennik pisze, kiedy odczyt stanął i kiedy wrócił.",
     "Start skoczka wykrywany także przy bardzo szybkim starcie z belki (licznik zatrzymany na 10.0). Gdy start mimo to umknie, Dziennik pokazuje ostatnie odczyty licznika.",
