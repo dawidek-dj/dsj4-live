@@ -332,7 +332,8 @@ static class Starter
                 var ncfg = ReadJson(Path.Combine(Dir, "program", "ustawienia.json"));
                 bool nOn = Str(ncfg, "nakladka", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_rywal", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_pasek", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_zapis", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_tabela", "pelna") != "wylaczona";
                 // blokada "Kontynuuj" do czasu eksportu statystyk (wlacza ja program, gdy auto-eksport i ta opcja sa wlaczone)
-                if ((Str(ncfg, "blokada_kontynuuj", "True").ToLowerInvariant() != "false" && Str(ncfg, "auto_eksport", "True").ToLowerInvariant() != "false") || Str(ncfg, "blokada_skok", "True").ToLowerInvariant() != "false")
+                if ((Str(ncfg, "blokada_kontynuuj", "True").ToLowerInvariant() != "false" && Str(ncfg, "auto_eksport", "True").ToLowerInvariant() != "false") || Str(ncfg, "blokada_skok", "True").ToLowerInvariant() != "false"
+                    || (Str(ncfg, "blokada_rywal", "True").ToLowerInvariant() != "false" && Str(ncfg, "auto_eksport", "True").ToLowerInvariant() != "false"))
                     Gui.BeginInvoke((Action)(() => Blokada.Start(Gui)));
                 if (nOn) Gui.BeginInvoke((Action)(() => Nakladka.Start(Gui, ncfg)));
                 else Line(" Nakladka na ekran gry: wylaczona w Ustawieniach.", ConsoleColor.DarkGray);
@@ -716,6 +717,7 @@ static class Starter
         var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
         var cBlock = chk("blokada_kontynuuj", "Blokuj „Kontynuuj”, dopóki statystyki nie są wyeksportowane (ramka Eksportuj miga)", true);
         var cBlockJ = chk("blokada_skok", "Po skoku blokuj wyjście z ekranu skoku, dopóki wynik nie trafi na tablicę", true);
+        var cBlockR = chk("blokada_rywal", "Po konkursie blokuj „Kontynuuj”, dopóki kolega nie skończy tego konkursu (5 kliknięć = pomiń)", true);
         groupEnd();
 
         groupStart("Zrzuty i powtórki");
@@ -781,6 +783,7 @@ static class Starter
             cfg["auto_eksport"] = cExport.Checked;
             cfg["blokada_kontynuuj"] = cBlock.Checked;
             cfg["blokada_skok"] = cBlockJ.Checked;
+            cfg["blokada_rywal"] = cBlockR.Checked;
             cfg["zrzuty"] = cShots.Checked;
             cfg["powtorka"] = cReplay.Checked;
             cfg["powtorka_kl_s"] = fps;

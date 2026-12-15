@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "15.12.2026-6"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-7"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -64,7 +64,7 @@ function Load-Config {
         }
         $changed = $true
     }
-    foreach ($def in @(@("admin", $cfg.nick), @("token", ""), @("zrzuty", $true), @("powtorka", $true), @("powtorka_kl_s", 12), @("auto_eksport", $true), @("blokada_kontynuuj", $true), @("blokada_skok", $true), @("powiadomienia_info", $false))) {
+    foreach ($def in @(@("admin", $cfg.nick), @("token", ""), @("zrzuty", $true), @("powtorka", $true), @("powtorka_kl_s", 12), @("auto_eksport", $true), @("blokada_kontynuuj", $true), @("blokada_skok", $true), @("blokada_rywal", $true), @("powiadomienia_info", $false))) {
         if ($cfg.PSObject.Properties.Name -notcontains $def[0]) {
             $cfg | Add-Member -NotePropertyName $def[0] -NotePropertyValue $def[1] -Force; $changed = $true
         }
@@ -751,6 +751,17 @@ function Blk-On($cfg, $lay, [string]$why) {
     Gui-Stan ([ordered]@{ t = "blokada"; on = $true; mode = "eksport"; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = $why
         ex = [int](514 * $lay.sx); ey = [int](996 * $lay.sy); ew = [int](298 * $lay.sx); eh = [int](54 * $lay.sy) })
 }
+# Blokada po konkursie ("blokada_rywal"): na koncowych wynikach zawodow, po zapisaniu pliku statystyk, Kontynuuj czeka,
+# az kolega z sesji tez skonczy ten konkurs (jego wyniki koncowe na tablicy). Program tylko wlacza blokade;
+# okno programu samo sprawdza tablice, zdejmuje blokade, gdy kolega skonczy, po 15 min albo po 5 kliknieciach w Kontynuuj.
+function Blk-Rival($cfg, $lay) {
+    if ($Blk.on -or $env:DSJ4_GUI -ne "1" -or $cfg.blokada_rywal -eq $false) { return }
+    if ((Fold $Exp.title) -notmatch 'koncow|final') { return }     # tylko po calym konkursie (nie po kwalifikacjach)
+    $r = $Blk.rect
+    if (-not $r) { try { $r = Kontynuuj-Rect $lay } catch {}; if ($r) { $Blk.rect = $r } else { $r = @(100, 994, 410, 58) } }
+    $Blk.on = $true; $Blk.at = Get-Date; $Blk.mode = "rywal"
+    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; mode = "rywal"; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = "koniec konkursu" })
+}
 function Blk-Jump($cfg) {
     if ($Blk.on -or $env:DSJ4_GUI -ne "1" -or $cfg.blokada_skok -eq $false) { return }
     $Blk.on = $true; $Blk.at = Get-Date; $Blk.mode = "skok"
@@ -795,7 +806,7 @@ function Auto-Export($cfg) {
     $byColor = Results-Screen $lay
     if (-not $byColor) { Blk-Off "koniec ekranu wynikow" $false; $Blk.skip = $false }
     # blokada nie dluzej niz 12 s (okno programu i tak zdejmuje ja po 15 s)
-    if ($Blk.on -and ((Get-Date) - $Blk.at).TotalSeconds -gt 45) { Blk-Off "limit czasu"; Exp-Log "blokada Kontynuuj zdjeta po 45 s bez eksportu" $false }
+    if ($Blk.on -and $Blk.mode -eq "eksport" -and ((Get-Date) - $Blk.at).TotalSeconds -gt 45) { Blk-Off "limit czasu"; Exp-Log "blokada Kontynuuj zdjeta po 45 s bez eksportu" $false }
     # ekran wynikow po kolorach: sprawdzamy co ok. 0,8 s (gracz potrafi szybko kliknac Kontynuuj); inaczej co ok. 4 s po napisie
     if (-not $byColor -and $Exp.tick % 10 -ne 0) { return }
     # po kliknieciu: czy gra zapisala plik? jesli nie w ciagu ok. 4 s, klikamy jeszcze raz (najwyzej 3 razy)
@@ -803,10 +814,10 @@ function Auto-Export($cfg) {
         # ten ekran juz wyeksportowany; co ok. 4 s sprawdzamy nizej tytul: inny tytul = nowy ekran wynikow
         # (wczesniej program po pierwszym eksporcie juz nigdy nie klikal, az do zmiany okna)
         # (zaraz po pojawieniu sie ekranu wynikow, gdy Kontynuuj jest zablokowane, sprawdzamy od razu)
-        if ($Exp.tick % 10 -ne 0 -and -not $Blk.on) { return }
+        if ($Exp.tick % 10 -ne 0 -and -not ($Blk.on -and $Blk.mode -eq "eksport")) { return }
     } elseif ($Exp.handled) {
         $newf = @(Get-ChildItem -LiteralPath $folder -Filter *.txt -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Exp.clickAt.AddSeconds(-1) })
-        if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Blk-Off "wyeksportowano"; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
+        if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Blk-Off "wyeksportowano"; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; Blk-Rival $cfg $lay; return }
         if (((Get-Date) - $Exp.clickAt).TotalSeconds -lt 4) { return }
         if ($Blk.on -and -not (Export-Active $lay)) { Blk-Off "Eksportuj nieaktywny" }   # szary przycisk: Kontynuuj od razu wolne
         if ($Exp.clicks -ge 3) { Exp-Log "3 klikniecia programu bez pliku - kliknij Eksportuj statystyki sam (Kontynuuj jest zablokowane najwyzej 45 s)" $false; Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
@@ -841,7 +852,7 @@ function Auto-Export($cfg) {
         try { $mid = ((Ocr-Text $bmp) -replace '\s+', ' ').Trim() } finally { $bmp.Dispose() }
         if ((Fold $mid) -notmatch 'ekspor|ksport|statys|tystyk|eksp') { return }
     }
-    if ($title -eq $Exp.title -and $Exp.fileSeen) { Blk-Off "juz wyeksportowano"; return }   # ten ekran juz wyeksportowany
+    if ($title -eq $Exp.title -and $Exp.fileSeen) { if (-not ($Blk.on -and $Blk.mode -eq "rywal")) { Blk-Off "juz wyeksportowano" }; return }   # ten ekran juz wyeksportowany
     if ($Exp.title -and $title -ne $Exp.title) {
         # nowy ekran wynikow (np. po kwalifikacjach wyniki serii albo koncowe): od nowa
         $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.handled = $false

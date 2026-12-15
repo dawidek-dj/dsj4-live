@@ -61,6 +61,10 @@ class Nakladka
     DateTime repAt; TimeSpan procAt; long workAt, netAt; int rendersAt;
     bool off, warnedFs;
 
+    // na kogo czeka blokada "rywal" po koncowych wynikach konkursu: { id konkursu, nick, co robi } albo null
+    // (ustawiane przez nakladke, bo tylko ona zna stan tablicy; bez nakladki blokada nie czeka)
+    public static Func<string[]> RivalWait;
+
     public static void Start(OknoGlowne gui, Dictionary<string, object> cfg)
     {
         try { new Nakladka(gui, cfg).Init(); }
@@ -112,6 +116,7 @@ class Nakladka
             finally { work.Stop(); }
         };
         gui.Stan += OnLocal;
+        RivalWait = WaitingFor;
         gui.FormClosed += (s, e) => { try { win.Dispose(); pill.Dispose(); } catch { } };
         repAt = DateTime.Now; procAt = Process.GetCurrentProcess().TotalProcessorTime;
         var rep = new System.Windows.Forms.Timer { Interval = 5 * 60 * 1000 };
@@ -310,6 +315,35 @@ class Nakladka
         Log("Nakładka: " + txt + (noteDet != "" ? " (" + noteDet + ")" : ""), ok);
         RefreshPill();
     }
+    // Czy kolega z tej sesji nie ma jeszcze na tablicy koncowych wynikow mojego ostatniego konkursu?
+    // Czekamy tylko na gracza, ktory cos wyslal w ostatnich 20 min (wyszedl z gry = nie czekamy).
+    // Koniec konkursu kolegi = jego eksport koncowych wynikow (z miejscem i awansem) albo juz kolejny konkurs.
+    string[] WaitingFor()
+    {
+        try
+        {
+            Comp c = model.LatestComp(me);
+            if (c == null) return null;
+            foreach (var n in model.Recent(me, 20))
+            {
+                Player rp; c.players.TryGetValue(n, out rp);
+                if (rp != null && rp.P.done) continue;
+                string live = model.LiveState(n), what;
+                if (live == "belka") what = "siedzi na belce";
+                else if (live == "lot") what = "skacze";
+                else
+                {
+                    int k = rp == null ? 0 : rp.v.jmp.Count;
+                    if (k == 0) what = live == "zawody" ? "jeszcze nie skakał w tym konkursie" : "jeszcze nie zaczął tego konkursu";
+                    else what = "oddał " + k + (k == 1 ? " skok" : k < 5 ? " skoki" : " skoków") + ", czekam na jego wyniki końcowe";
+                }
+                return new[] { c.id ?? c.key ?? "", n, what };
+            }
+        }
+        catch { }
+        return null;
+    }
+
     List<KeyValuePair<Color, string>> PillLines()
     {
         var res = new List<KeyValuePair<Color, string>>();
@@ -830,6 +864,11 @@ class Model
         double lim = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds - 6 * 3600;
         return seen.Where(kv => kv.Key != me && kv.Key != "" && kv.Value >= lim).Select(kv => kv.Key).OrderBy(x => x);
     }
+    public IEnumerable<string> Recent(string me, int minutes)
+    {
+        double lim = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds - minutes * 60;
+        return seen.Where(kv => kv.Key != me && kv.Key != "" && kv.Value >= lim).Select(kv => kv.Key).OrderBy(x => x);
+    }
     // stan na zywo liczony od chwili odebrania (zegary komputerow moga sie roznic)
     public string LiveState(string nick)
     {
@@ -1206,8 +1245,13 @@ class Blokada
 {
     const int CoolSec = 20;
     // "eksport": Kontynuuj do zapisania statystyk (najwyzej 50 s); "skok": caly ekran od wyladowania do wyslania skoku (najwyzej 12 s)
+    // "rywal": Kontynuuj po koncowych wynikach konkursu, dopoki kolega z sesji nie skonczy tego konkursu
+    // (jego wyniki koncowe na tablicy); najwyzej 15 min, 5 klikniec w Kontynuuj = pomin
     string mode = "eksport";
-    int MaxSec { get { return mode == "skok" ? 12 : 50; } }
+    int MaxSec { get { return mode == "skok" ? 12 : mode == "rywal" ? 15 * 60 : 50; } }
+    const int SkipClicks = 5;
+    string waitId = "", waitNick = "", waitWhat = "", skippedId = null;
+    DateTime holdUntil = DateTime.MinValue, checkAt = DateTime.MinValue;
     readonly OknoGlowne gui;
     readonly OverlayWindow label, frame;      // napis nad przyciskiem i migajaca ramka wokol "Eksportuj statystyki"
     Rectangle erect; DateTime frameUntil = DateTime.MinValue; bool blink, frameGreen;
@@ -1250,8 +1294,16 @@ class Blokada
         if (Nakladka.Str(d, "t") != "blokada") return;
         if (Nakladka.Str(d, "on").ToLowerInvariant() != "true") { Off(Nakladka.Str(d, "why")); return; }
         var now = DateTime.Now;
-        string md = Nakladka.Str(d, "mode") == "skok" ? "skok" : "eksport";
+        string md = Nakladka.Str(d, "mode"); if (md != "skok" && md != "rywal") md = "eksport";
         if (md == "eksport" && now < coolUntil) return;
+        string[] wf = null;
+        if (md == "rywal")
+        {
+            if (active) return;
+            var f = Nakladka.RivalWait; wf = f != null ? f() : null;
+            if (wf == null) { Log("Po konkursie: kolega ma już wyniki tego konkursu na tablicy (albo nie gra teraz), Kontynuuj wolne", true); return; }
+            if (wf[0] == skippedId) return;     // ten konkurs juz pominiety 5 kliknieciami
+        }
         int x = (int)(Nakladka.Num(d, "x") ?? 0), y = (int)(Nakladka.Num(d, "y") ?? 0), w = (int)(Nakladka.Num(d, "w") ?? 0), h = (int)(Nakladka.Num(d, "h") ?? 0);
         if (w < 20 || h < 10) return;
         rect = new Rectangle(x, y, w, h);
@@ -1261,8 +1313,13 @@ class Blokada
         if (active) return;                       // ten sam ekran: tylko nowy prostokat przycisku
         mode = md; since = now; eaten = 0;
         if (!Hook()) return;
-        active = true; frameGreen = false; blink = true;
-        if (mode == "eksport") DrawFrame(Color.FromArgb(255, 176, 32)); else erect = Rectangle.Empty;
+        active = true; blink = true;
+        if (mode == "eksport") { frameGreen = false; DrawFrame(Color.FromArgb(255, 176, 32)); } else erect = Rectangle.Empty;
+        if (mode == "rywal")
+        {
+            waitId = wf[0]; waitNick = wf[1]; waitWhat = wf[2]; checkAt = now.AddSeconds(1);
+            Log("Po konkursie: Kontynuuj zablokowane, czekam aż " + waitNick + " skończy ten konkurs (" + waitWhat + "). Pominięcie: " + SkipClicks + " kliknięć w Kontynuuj.", true);
+        }
         tick.Start();
     }
 
@@ -1275,14 +1332,40 @@ class Blokada
             if (mode == "eksport") coolUntil = now.AddSeconds(CoolSec);
             Off("limit " + lim + " s");
             Log(mode == "skok" ? "Blokada po skoku zdjęta po " + lim + " s (skok jeszcze się nie wysłał, szczegóły wyżej w Dzienniku)."
+                : mode == "rywal" ? "Blokada po konkursie zdjęta po " + (lim / 60) + " min: " + waitNick + " nadal nie ma wyników tego konkursu na tablicy."
                 : "Blokada Kontynuuj zdjęta po " + lim + " s (statystyki nie zostały wyeksportowane). Kliknij w grze Eksportuj statystyki, jeśli chcesz mieć te wyniki na tablicy.", false);
             return;
         }
+        if (active && mode == "rywal" && now >= checkAt) { checkAt = now.AddSeconds(1); RivalTick(now); if (!active) return; }
         if (label.Visible && now > labelUntil) label.Hide();
         // ramka Eksportuj: miga (pomaranczowa) w trakcie eksportu, po eksporcie zielona przez chwile
         if (active && mode == "eksport") { blink = !blink; if (blink) DrawFrame(Color.FromArgb(255, 176, 32)); else frame.Hide(); }
         else if (frame.Visible && now > frameUntil) frame.Hide();
         if (!active && !label.Visible && !frame.Visible) tick.Stop();
+    }
+
+    // co sekunde: czy kolega juz skonczyl ten konkurs; napis nad Kontynuuj, na kogo czekamy
+    void RivalTick(DateTime now)
+    {
+        var f = Nakladka.RivalWait; var w = f != null ? f() : null;
+        if (w == null || w[0] != waitId || w[1] != waitNick)
+        {
+            if (w != null && w[0] == waitId)
+            {
+                // ten kolega skonczyl, ale czeka jeszcze ktos inny (sesja na wiecej graczy)
+                Log("Po konkursie: " + waitNick + " skończył ten konkurs, czekam jeszcze na " + w[1], true);
+                waitNick = w[1]; waitWhat = w[2]; return;
+            }
+            string who = waitNick;
+            Off("rywal skończył");
+            Log("Po konkursie: " + who + " skończył ten konkurs, wyniki obu graczy są na tablicy. Kontynuuj odblokowane.", true);
+            ShowLabel(who + " skończył konkurs, wyniki są na tablicy. Możesz kliknąć Kontynuuj", Color.FromArgb(40, 200, 90), 4, rect);
+            return;
+        }
+        waitWhat = w[2];
+        if (now < holdUntil) return;
+        if (!GameOnTop()) { if (label.Visible) label.Hide(); return; }
+        ShowLabel("Czekam na wynik: " + waitNick + " (" + waitWhat + ") · Kontynuuj odblokuje się samo", Color.FromArgb(90, 170, 255), 1.6, rect, false);
     }
 
     void DrawFrame(Color c)
@@ -1318,7 +1401,8 @@ class Blokada
             tick.Start();
         }
         else { if (label.Visible) label.Hide(); if (frame.Visible) frame.Hide(); }
-        if (was && eaten > 0) Log((mode == "skok" ? "Blokada po skoku" : "Blokada Kontynuuj") + ": zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " przed eksportem statystyk (" + why + ")", true);
+        if (was && eaten > 0 && mode == "rywal") Log("Blokada po konkursie: zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " (" + why + ")", true);
+        else if (was && eaten > 0) Log((mode == "skok" ? "Blokada po skoku" : "Blokada Kontynuuj") + ": zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " przed eksportem statystyk (" + why + ")", true);
     }
 
     bool GameOnTop()
@@ -1376,7 +1460,28 @@ class Blokada
     void Eaten()
     {
         eaten++;
+        if (mode == "rywal")
+        {
+            try { gui.BeginInvoke((Action)(RivalEaten)); } catch { }
+            return;
+        }
         try { gui.BeginInvoke((Action)(() => { if (active) ShowLabel(mode == "skok" ? "Czekaj, zapisuję skok na tablicy…" : "Najpierw eksport statystyk (miga przycisk Eksportuj)…", Color.FromArgb(255, 176, 32), 3, mode == "skok" ? new Rectangle(rect.X, rect.Y + (int)(150 * sc), rect.Width, 10) : rect); })); } catch { }
+    }
+
+    // klikniecie w Kontynuuj w czasie czekania na kolege: po 5 kliknieciach puszczamy (kolega wyszedl, cos sie zacielo)
+    void RivalEaten()
+    {
+        if (!active || mode != "rywal") return;
+        if (eaten >= SkipClicks)
+        {
+            skippedId = waitId; string who = waitNick;
+            Off("pominięto " + SkipClicks + " kliknięciami");
+            Log("Po konkursie: pominięto czekanie na " + who + " (" + SkipClicks + " kliknięć w Kontynuuj). Jego wyniki tego konkursu mogą nie być na tablicy.", false);
+            ShowLabel("Pominięto czekanie na " + who + ", kliknij Kontynuuj jeszcze raz", Color.FromArgb(255, 176, 32), 3, rect);
+            return;
+        }
+        int left = SkipClicks - eaten;
+        ShowLabel("Czekam na wynik: " + waitNick + " (" + waitWhat + ") · pominąć? kliknij Kontynuuj jeszcze " + left + (left == 1 ? " raz" : " razy"), Color.FromArgb(255, 176, 32), 3, rect);
     }
 
     bool Hook()
@@ -1396,9 +1501,11 @@ class Blokada
         mouseEaten = false; keysEaten.Clear();
     }
 
-    void ShowLabel(string text, Color accent, double sec, Rectangle over)
+    void ShowLabel(string text, Color accent, double sec, Rectangle over) { ShowLabel(text, accent, sec, over, true); }
+    void ShowLabel(string text, Color accent, double sec, Rectangle over, bool hold)
     {
         labelUntil = DateTime.Now.AddSeconds(sec);
+        if (hold) holdUntil = labelUntil;     // napis na chwile (klikniecie, eksport): staly napis czekania go nie zaslania
         using (var f = new Font("Segoe UI", 16f * sc, FontStyle.Bold, GraphicsUnit.Pixel))
         using (var measure = new Bitmap(1, 1))
         using (var mg = Graphics.FromImage(measure))
