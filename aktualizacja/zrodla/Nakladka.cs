@@ -98,7 +98,19 @@ class Nakladka
         sc = Math.Max(0.6f, scrH / 1080f);
         timer.Tick += (s, e) => { timer.Stop(); Refresh(); };
         fgTimer.Tick += (s, e) => { work.Start(); try { RefreshPill(); } catch { } finally { work.Stop(); } };
-        noteTimer.Tick += (s, e) => { noteTimer.Stop(); work.Start(); try { RefreshPill(); } catch { } finally { work.Stop(); } };
+        noteTimer.Tick += (s, e) =>
+        {
+            noteTimer.Stop(); work.Start();
+            try
+            {
+                RefreshPill();
+                var now = DateTime.Now; var nx = DateTime.MaxValue;
+                if (noteUntil > now) nx = noteUntil; if (toastUntil > now && toastUntil < nx) nx = toastUntil;
+                if (nx != DateTime.MaxValue) { noteTimer.Interval = Math.Max(50, (int)(nx - now).TotalMilliseconds + 50); noteTimer.Start(); }
+            }
+            catch { }
+            finally { work.Stop(); }
+        };
         gui.Stan += OnLocal;
         gui.FormClosed += (s, e) => { try { win.Dispose(); pill.Dispose(); } catch { } };
         repAt = DateTime.Now; procAt = Process.GetCurrentProcess().TotalProcessorTime;
@@ -236,11 +248,21 @@ class Nakladka
         if (active) { if (!fgTimer.Enabled) fgTimer.Start(); } else fgTimer.Stop();
         bool top = GameOnTop();
         var lines = active && top ? PillLines() : new List<KeyValuePair<Color, string>>();
+        var head = new List<KeyValuePair<Color, string>>();
         if (DateTime.Now < noteUntil && top)
         {
-            if (noteDet != "") lines.Insert(0, new KeyValuePair<Color, string>(Color.Empty, noteDet));
-            lines.Insert(0, new KeyValuePair<Color, string>(noteCol, noteTxt));
+            head.Add(new KeyValuePair<Color, string>(noteCol, noteTxt));
+            if (noteDet != "") head.Add(new KeyValuePair<Color, string>(Color.Empty, noteDet));
+            // bez paska rywala: pod napisem i tak stan rywala w tej serii (skoczył / jeszcze nie, kto prowadzi)
+            if (!(active && top)) try { head.AddRange(PillLines()); } catch { }
         }
+        // skok rywala: u gory ekranu, gdziekolwiek jestes w grze (takze w menu i na ekranie wynikow)
+        if (DateTime.Now < toastUntil && top && optRival)
+        {
+            head.Add(new KeyValuePair<Color, string>(PillLive, "SKOCZYŁ " + toastBig));
+            foreach (var ln in (toastSub ?? "").Split('\n')) if (ln.Trim() != "") head.Add(new KeyValuePair<Color, string>(Color.Empty, ln));
+        }
+        lines.InsertRange(0, head);
         string sig = string.Join("¦", lines.Select(l => (l.Key.IsEmpty ? "-" : l.Key.ToArgb().ToString()) + l.Value).ToArray());
         if (sig == pillSig) return;
         pillSig = sig;
@@ -397,7 +419,7 @@ class Nakladka
                 var b = TableBlock(tc);
                 if (b != null) blocks.Add(b);
             }
-            if (now < toastUntil) blocks.Add(new Block { accent = Color.FromArgb(255, 176, 32), label = "SKOCZYŁ RYWAL", big = toastBig, sub = toastSub, mid = true });
+            // skok rywala: od 15.12.2026-5 u gory ekranu (RefreshPill), nie na srodku
 
             // nastepne sprawdzenie: koniec komunikatu, koniec tabelki po skoku, przeterminowany stan
             DateTime next = DateTime.MaxValue;
@@ -515,13 +537,16 @@ class Nakladka
             if (mine.HasValue && e.total.HasValue)
             {
                 double d = mine.Value - e.total.Value;
-                sub.Add(Math.Abs(d) < 0.05 ? "remis" : d > 0 ? "prowadzisz o " + F1(d) + " pkt" : e.nick + " prowadzi o " + F1(-d) + " pkt");
+                sub.Add(Math.Abs(d) < 0.05 ? "remis" : d > 0 ? "jesteś przed nim o " + F1(d) + " pkt" : "wyprzedził Cię o " + F1(-d) + " pkt");
             }
+            else if (e.total.HasValue) sub.Add("Ty jeszcze nie skakałeś w tej części");
         }
         toastSub = string.Join(" · ", sub.ToArray());
         string det = Model.Detail(e);
         if (det != "") toastSub += "\n" + det;
-        toastUntil = DateTime.Now.AddSeconds(7);
+        toastUntil = DateTime.Now.AddSeconds(10);
+        noteTimer.Stop(); var nx = noteUntil > toastUntil || noteUntil < DateTime.Now ? toastUntil : noteUntil;
+        noteTimer.Interval = Math.Max(50, (int)(nx - DateTime.Now).TotalMilliseconds + 50); noteTimer.Start();
         Log("Nakładka: skok rywala - " + toastBig + (toastSub != "" ? " (" + toastSub.Replace("\n", " · ") + ")" : ""), true);
     }
 
@@ -1179,9 +1204,10 @@ class Model
 // i po zamknieciu okna, a klikniecia programu (auto-eksport) i reszta ekranu dzialaja normalnie.
 class Blokada
 {
-    const int MaxSec = 15, CoolSec = 20;
+    const int MaxSec = 10, CoolSec = 20;
     readonly OknoGlowne gui;
-    readonly OverlayWindow label;
+    readonly OverlayWindow label, frame;      // napis nad przyciskiem i migajaca ramka wokol "Eksportuj statystyki"
+    Rectangle erect; DateTime frameUntil = DateTime.MinValue; bool blink, frameGreen;
     readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 300 };
     readonly HookProc mouseProc, keyProc;      // trzymane w polach: delegat haka nie moze zostac sprzatniety
     IntPtr hookM = IntPtr.Zero, hookK = IntPtr.Zero;
@@ -1202,14 +1228,18 @@ class Blokada
     {
         this.gui = gui;
         IntPtr old = DpiOn();
-        try { label = new OverlayWindow(); var h = label.Handle; try { SetWindowDisplayAffinity(h, 0x11); } catch { } }
+        try
+        {
+            label = new OverlayWindow(); var h = label.Handle; try { SetWindowDisplayAffinity(h, 0x11); } catch { }
+            frame = new OverlayWindow(); var h2 = frame.Handle; try { SetWindowDisplayAffinity(h2, 0x11); } catch { }
+        }
         finally { DpiOff(old); }
         sc = Math.Max(0.6f, GetSystemMetrics(1) / 1080f);
         mouseProc = MouseHook; keyProc = KeyHook;
         tick.Tick += (s, e) => Tick();
         gui.Stan += OnLocal;
         gui.PsStopped += () => { try { gui.BeginInvoke((Action)(() => Off("program zatrzymany"))); } catch { } };
-        gui.FormClosed += (s, e) => { Unhook(); try { label.Dispose(); } catch { } };
+        gui.FormClosed += (s, e) => { Unhook(); try { label.Dispose(); frame.Dispose(); } catch { } };
     }
 
     void OnLocal(Dictionary<string, object> d)
@@ -1221,11 +1251,13 @@ class Blokada
         int x = (int)(Nakladka.Num(d, "x") ?? 0), y = (int)(Nakladka.Num(d, "y") ?? 0), w = (int)(Nakladka.Num(d, "w") ?? 0), h = (int)(Nakladka.Num(d, "h") ?? 0);
         if (w < 20 || h < 10) return;
         rect = new Rectangle(x, y, w, h);
+        int ew = (int)(Nakladka.Num(d, "ew") ?? 0), eh = (int)(Nakladka.Num(d, "eh") ?? 0);
+        erect = ew > 20 && eh > 10 ? new Rectangle((int)(Nakladka.Num(d, "ex") ?? 0), (int)(Nakladka.Num(d, "ey") ?? 0), ew, eh) : Rectangle.Empty;
         gamePid = (int)(Nakladka.Num(d, "pid") ?? 0);
         if (active) return;                       // ten sam ekran: tylko nowy prostokat przycisku
         since = now; eaten = 0;
         if (!Hook()) return;
-        active = true;
+        active = true; frameGreen = false; blink = true; DrawFrame(Color.FromArgb(255, 176, 32));
         tick.Start();
     }
 
@@ -1240,7 +1272,30 @@ class Blokada
             return;
         }
         if (label.Visible && now > labelUntil) label.Hide();
-        if (!active && !label.Visible) tick.Stop();
+        // ramka Eksportuj: miga (pomaranczowa) w trakcie eksportu, po eksporcie zielona przez chwile
+        if (active) { blink = !blink; if (blink) DrawFrame(Color.FromArgb(255, 176, 32)); else frame.Hide(); }
+        else if (frame.Visible && now > frameUntil) frame.Hide();
+        if (!active && !label.Visible && !frame.Visible) tick.Stop();
+    }
+
+    void DrawFrame(Color c)
+    {
+        if (erect.IsEmpty) return;
+        int pad = (int)(6 * sc), th = (int)Math.Max(3, 5 * sc);
+        int W = erect.Width + 2 * pad, H = erect.Height + 2 * pad;
+        using (var bmp = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            using (var g = Graphics.FromImage(bmp))
+            using (var pen = new Pen(c, th))
+            using (var fill = new SolidBrush(Color.FromArgb(frameGreen ? 70 : 0, c)))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Color.Transparent);
+                g.FillRectangle(fill, th, th, W - 2 * th, H - 2 * th);
+                g.DrawRectangle(pen, th / 2f, th / 2f, W - th, H - th);
+            }
+            IntPtr old = DpiOn();
+            try { frame.SetBitmap(bmp, erect.X - pad, erect.Y - pad); } finally { DpiOff(old); }
+        }
     }
 
     void Off(string why)
@@ -1248,13 +1303,14 @@ class Blokada
         bool was = active;
         active = false;
         Unhook();
-        if (was && eaten > 0 && why == "wyeksportowano")
+        if (was && why == "wyeksportowano")
         {
-            // gracz probowal kliknac: krotko pokazujemy, ze juz mozna
-            ShowLabel("Statystyki wyeksportowane, możesz kliknąć Kontynuuj", Color.FromArgb(40, 200, 90), 2.5);
+            // zielony blysk ramki Eksportuj i napis, ze juz mozna kliknac Kontynuuj
+            frameGreen = true; frameUntil = DateTime.Now.AddSeconds(2.5); DrawFrame(Color.FromArgb(40, 200, 90));
+            ShowLabel("Statystyki wyeksportowane" + (eaten > 0 ? ", możesz kliknąć Kontynuuj" : ""), Color.FromArgb(40, 200, 90), 2.5, erect.IsEmpty ? rect : erect);
             tick.Start();
         }
-        else if (label.Visible) label.Hide();
+        else { if (label.Visible) label.Hide(); if (frame.Visible) frame.Hide(); }
         if (was && eaten > 0) Log("Blokada Kontynuuj: zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " przed eksportem statystyk (" + why + ")", true);
     }
 
@@ -1313,7 +1369,7 @@ class Blokada
     void Eaten()
     {
         eaten++;
-        try { gui.BeginInvoke((Action)(() => { if (active) ShowLabel("Czekaj, program eksportuje statystyki…", Color.FromArgb(255, 176, 32), 3); })); } catch { }
+        try { gui.BeginInvoke((Action)(() => { if (active) ShowLabel("Czekaj, program eksportuje statystyki…", Color.FromArgb(255, 176, 32), 3, rect); })); } catch { }
     }
 
     bool Hook()
@@ -1333,7 +1389,7 @@ class Blokada
         mouseEaten = false; keysEaten.Clear();
     }
 
-    void ShowLabel(string text, Color accent, double sec)
+    void ShowLabel(string text, Color accent, double sec, Rectangle over)
     {
         labelUntil = DateTime.Now.AddSeconds(sec);
         using (var f = new Font("Segoe UI", 16f * sc, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -1357,7 +1413,7 @@ class Blokada
                     g.DrawString(text, f, white, bar + pad, pad * 0.7f);
                 }
                 // nad przyciskiem Kontynuuj, wysrodkowany na nim (nie zaslania samego przycisku)
-                int px = Math.Max(0, rect.X + (rect.Width - W) / 2), py = Math.Max(0, rect.Y - H - (int)(8 * sc));
+                int px = Math.Max(0, over.X + (over.Width - W) / 2), py = Math.Max(0, over.Y - H - (int)(14 * sc));
                 IntPtr old = DpiOn();
                 try { label.SetBitmap(bmp, px, py); } finally { DpiOff(old); }
             }

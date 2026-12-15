@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "15.12.2026-4"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-5"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -730,8 +730,10 @@ function Exp-Log([string]$why, [bool]$ok = $false) {
     $Exp.said += $why
     Log "Auto-eksport: $why" $ok
 }
-# Blokada "Kontynuuj": dopoki program nie wyeksportuje statystyk z koncowych wynikow (kwalifikacje, seria, konkurs),
-# okno programu (Deluxe Ski Jump 4 - Live.exe) polyka klikniecie w przycisk Kontynuuj (i Enter/spacje w grze).
+# Blokada "Kontynuuj": tylko od klikniecia Eksportuj do zapisania pliku (zwykle 1-2 s, najwyzej 4 s) na koncowych wynikach
+# kwalifikacji i konkursu. Nigdy przed skokiem, na wynikach w trakcie serii ani po 1. serii (tam Eksportuj jest szary,
+# a Kontynuuj trzeba kliknac, zeby gra wczytala wszystkich zawodnikow). W tym czasie okno programu (Deluxe Ski Jump 4 - Live.exe)
+# polyka klikniecie w Kontynuuj (i Enter/spacje), a ramka przycisku Eksportuj miga; po eksporcie blyska na zielono.
 # Program wysyla tylko "wlacz/wylacz" z prostokatem przycisku (piksele ekranu); okno samo pilnuje limitu czasu,
 # wiec gra nie moze sie zablokowac: najwyzej 15 s, potem przerwa, a wyjscie z ekranu wynikow albo zatrzymanie programu zdejmuje blokade.
 $Blk = @{ on = $false; skip = $false; at = [datetime]::MinValue; rect = $null }
@@ -741,7 +743,8 @@ function Blk-On($cfg, $lay, [string]$why) {
     # lewy przycisk na dole ekranu wynikow (Kontynuuj); Kontynuuj-Rect moze go poprawic po odczycie napisow
     $r = $Blk.rect; if (-not $r) { $r = @(100, 994, 410, 58) }
     $Blk.on = $true; $Blk.at = Get-Date
-    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = $why })
+    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = $why
+        ex = [int](514 * $lay.sx); ey = [int](996 * $lay.sy); ew = [int](298 * $lay.sx); eh = [int](54 * $lay.sy) })
 }
 function Blk-Off([string]$why, [bool]$skip = $true) {
     if ($skip) { $Blk.skip = $true }
@@ -760,14 +763,7 @@ function Kontynuuj-Rect($lay) {
 }
 function Auto-Export($cfg) {
     $Exp.tick = $Exp.tick + 1
-    if ($Exp.tick % 2 -ne 0) {
-        # szybkie sprawdzenie co 0,4 s: ekran wynikow (po kolorach) = od razu blokujemy Kontynuuj, napisy sprawdzimy za chwile
-        if ($Blk.on -or $Blk.skip -or -not (Blk-Enabled $cfg) -or -not $Scr.winocr) { return }
-        if (-not $Scr.gamePid -or [DsjWin]::ForegroundPid() -ne $Scr.gamePid) { return }
-        $lay0 = @(Get-Layouts)[0]
-        if (Results-Screen $lay0) { Blk-On $cfg $lay0 "ekran wynikow" }
-        return
-    }
+    if ($Exp.tick % 2 -ne 0) { return }
     if (-not $Scr.winocr) { if (-not $Exp.noOcr) { $Exp.noOcr = $true; Log "Auto-eksport nie dziala: brak rozpoznawania tekstu Windows" $false }; return }
     $fg = [DsjWin]::ForegroundPid()
     # gra na wierzchu: zapamietany proces gry albo (gdy program wystartowal przy menu) proces o nazwie gry
@@ -792,6 +788,7 @@ function Auto-Export($cfg) {
         $newf = @(Get-ChildItem -LiteralPath $folder -Filter *.txt -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Exp.clickAt.AddSeconds(-1) })
         if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Blk-Off "wyeksportowano"; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
         if (((Get-Date) - $Exp.clickAt).TotalSeconds -lt 4) { return }
+        Blk-Off "brak pliku po 4 s"          # Eksportuj chyba nieaktywny: Kontynuuj od razu wolne, kolejne proby juz bez blokady
         if ($Exp.clicks -ge 3) { Blk-Off "brak pliku"; Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
         $Exp.handled = $false
         Log "Auto-eksport: po kliknieciu nie ma nowego pliku - klikam jeszcze raz" $false
@@ -834,7 +831,8 @@ function Auto-Export($cfg) {
         $kr = $null; try { $kr = Kontynuuj-Rect $lay } catch {}
         if ($kr -and (-not $Blk.rect -or $kr[0] -ne $Blk.rect[0])) { $Blk.rect = $kr; if ($Blk.on) { $Blk.on = $false; Blk-On $cfg $lay "przycisk Kontynuuj odczytany" } }
     }
-    $Blk.skip = $false; Blk-On $cfg $lay "eksport"
+    # blokujemy tylko przy pierwszym kliknieciu i nie po 1. serii (tam Eksportuj jest nieaktywny)
+    if ($Exp.clicks -eq 0 -and $ft -notmatch 'pierwsz|1\.?\s*seri') { Blk-On $cfg $lay "eksport" }
     $cx = [int](660 * $lay.sx); $cy = [int](1022 * $lay.sy)
     [DsjWin]::ClickStay($cx, $cy)
     $Exp.handled = $true; $Exp.clicks = $Exp.clicks + 1; $Exp.clickAt = Get-Date; $Exp.fileSeen = $false; $Exp.title = $title

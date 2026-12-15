@@ -714,7 +714,7 @@ static class Starter
         f.Controls.Add(bStats);
         var cQual = chk("kwalifikacje", "Konkursy z kwalifikacjami (pierwszy skok to kwalifikacje)", true);
         var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
-        var cBlock = chk("blokada_kontynuuj", "Blokuj „Kontynuuj”, dopóki statystyki nie są wyeksportowane (najwyżej 15 s)", true);
+        var cBlock = chk("blokada_kontynuuj", "Blokuj „Kontynuuj” na chwilę eksportu statystyk (po kwalifikacjach i konkursie, ramka Eksportuj miga)", true);
         groupEnd();
 
         groupStart("Zrzuty i powtórki");
@@ -725,7 +725,7 @@ static class Starter
 
         groupStart("Nakładka na ekran gry");
         var cBeat = chk("nakladka", "„Do pobicia: … m” na belce i w locie", true);
-        var cRival = chk("nakladka_rywal", "Krótki komunikat po skoku rywala", true);
+        var cRival = chk("nakladka_rywal", "Wynik rywala u góry ekranu po jego skoku (kto kogo wyprzedził)", true);
         var cPill = chk("nakladka_pasek", "Pasek u góry: czy rywal już skoczył w tej serii i z jakim wynikiem", true);
         var cNote = chk("nakladka_zapis", "Napis u góry „Zapisano na tablicy” po skoku i po eksporcie", true);
         f.Controls.Add(new Label { Text = "Tabelka „Ty vs rywal” (belka, po skoku, ekran wyników):", Left = 24, Top = y + 3, Width = 330, BackColor = Color.Transparent });
