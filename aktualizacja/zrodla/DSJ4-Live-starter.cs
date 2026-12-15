@@ -330,7 +330,10 @@ static class Starter
                 Gui.BeginInvoke((Action)(() => Gui.StartPs(psi)));
                 // nakladka na ekran gry (do pobicia, skok rywala, tabelka) - wlaczniki w Ustawieniach
                 var ncfg = ReadJson(Path.Combine(Dir, "program", "ustawienia.json"));
-                bool nOn = Str(ncfg, "nakladka", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_rywal", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_pasek", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_tabela", "pelna") != "wylaczona";
+                bool nOn = Str(ncfg, "nakladka", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_rywal", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_pasek", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_zapis", "True").ToLowerInvariant() != "false" || Str(ncfg, "nakladka_tabela", "pelna") != "wylaczona";
+                // blokada "Kontynuuj" do czasu eksportu statystyk (wlacza ja program, gdy auto-eksport i ta opcja sa wlaczone)
+                if (Str(ncfg, "blokada_kontynuuj", "True").ToLowerInvariant() != "false" && Str(ncfg, "auto_eksport", "True").ToLowerInvariant() != "false")
+                    Gui.BeginInvoke((Action)(() => Blokada.Start(Gui)));
                 if (nOn) Gui.BeginInvoke((Action)(() => Nakladka.Start(Gui, ncfg)));
                 else Line(" Nakladka na ekran gry: wylaczona w Ustawieniach.", ConsoleColor.DarkGray);
                 PsStarted = true;
@@ -711,6 +714,7 @@ static class Starter
         f.Controls.Add(bStats);
         var cQual = chk("kwalifikacje", "Konkursy z kwalifikacjami (pierwszy skok to kwalifikacje)", true);
         var cExport = chk("auto_eksport", "Program sam klika „Eksportuj statystyki” na ekranie wyników", true);
+        var cBlock = chk("blokada_kontynuuj", "Blokuj „Kontynuuj”, dopóki statystyki nie są wyeksportowane (najwyżej 15 s)", true);
         groupEnd();
 
         groupStart("Zrzuty i powtórki");
@@ -723,6 +727,7 @@ static class Starter
         var cBeat = chk("nakladka", "„Do pobicia: … m” na belce i w locie", true);
         var cRival = chk("nakladka_rywal", "Krótki komunikat po skoku rywala", true);
         var cPill = chk("nakladka_pasek", "Pasek u góry: czy rywal już skoczył w tej serii i z jakim wynikiem", true);
+        var cNote = chk("nakladka_zapis", "Napis u góry „Zapisano na tablicy” po skoku i po eksporcie", true);
         f.Controls.Add(new Label { Text = "Tabelka „Ty vs rywal” (belka, po skoku, ekran wyników):", Left = 24, Top = y + 3, Width = 330, BackColor = Color.Transparent });
         var cTable = new ComboBox { Left = 360, Top = y, Width = 174, DropDownStyle = ComboBoxStyle.DropDownList };
         cTable.Items.AddRange(new object[] { "pełna", "zwinięta (jedna linia)", "wyłączona" });
@@ -773,12 +778,14 @@ static class Starter
             cfg["token"] = tToken.Text.Trim();
             cfg["kwalifikacje"] = cQual.Checked;
             cfg["auto_eksport"] = cExport.Checked;
+            cfg["blokada_kontynuuj"] = cBlock.Checked;
             cfg["zrzuty"] = cShots.Checked;
             cfg["powtorka"] = cReplay.Checked;
             cfg["powtorka_kl_s"] = fps;
             cfg["nakladka"] = cBeat.Checked;
             cfg["nakladka_rywal"] = cRival.Checked;
             cfg["nakladka_pasek"] = cPill.Checked;
+            cfg["nakladka_zapis"] = cNote.Checked;
             cfg["nakladka_tabela"] = cTable.SelectedIndex == 1 ? "zwinieta" : cTable.SelectedIndex == 2 ? "wylaczona" : "pelna";
             if (isAdmin) cfg["admin"] = nick;
             try { WriteText(cfgPath, Json.Serialize(cfg)); }
