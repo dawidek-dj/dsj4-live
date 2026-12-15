@@ -1,6 +1,8 @@
 {
-  "wersja": "15.12.2026-4",
+  "wersja": "15.12.2026-5",
   "opis": [
+    "Blokada „Kontynuuj” tylko na chwilę eksportu (od kliknięcia Eksportuj do zapisania pliku, najwyżej 4 s) i tylko na końcowych wynikach kwalifikacji i konkursu. Przed skokiem, w trakcie serii i po 1. serii (szary Eksportuj) Kontynuuj jest zawsze wolne. W tym czasie ramka przycisku Eksportuj miga, a po eksporcie błyska na zielono z napisem „Statystyki wyeksportowane”.",
+    "Nakładka: skok rywala pokazuje się u góry ekranu (nie na środku), gdziekolwiek jesteś w grze, z wynikiem i informacją, czy Cię wyprzedził, czy jesteś przed nim. Pod napisem „Zapisano na tablicy” widać też, czy rywal już skoczył w tej serii.",
     "Zmiana belki przez jury (automatycznie, w grze „Belka 4 (+1)”) jest teraz rozpoznawana i pokazywana osobno od zmiany trenera: na tablicy „jury +1”, a Twoje obniżenie belki „trener −1, z 5”. Punkty za belkę przy zmianie jury trafiają na tablicę także wtedy, gdy ramka „Belka” pojawi się chwilę później (program czeka na nią do 3 s albo bierze punkty z linii belki). To samo widać w nakładce.",
     "Przycisk „Kontynuuj” na ekranie końcowych wyników (kwalifikacje, 1. seria, konkurs) jest zablokowany, dopóki program nie wyeksportuje statystyk (zwykle 1–2 s). Kliknięcie w tym czasie pokazuje nad przyciskiem „Czekaj, program eksportuje statystyki…”. Blokada trwa najwyżej 15 s, więc gra nie może się zablokować. Wyłącznik w Ustawieniach.",
     "Tablica: gdy wejdziesz do kwalifikacji (albo serii), od razu widać „w zawodach (kwalifikacje), czeka na swój skok”, a nie dopiero po starcie Twojego skoczka z belki.",
