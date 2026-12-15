@@ -512,7 +512,7 @@ function menuWhere(n){const vs=D.visits?.[n]||[];const v=vs.at(-1);const c=v&&D.
 // trener = zmiana względem belki startowej TEGO skoku; inna belka startowa niż u poprzedniego skoczka = jury
 function juryOf(x){return x&&x.gate_jury!=null&&x.gate_start!=null&&x.gate_jury!==x.gate_start?x.gate_jury:null}
 function gateWindLive(x){if(!x)return "";const c=x.gate_start!=null&&x.gate!=null&&x.gate<x.gate_start?x.gate_start-x.gate:0;
-  const jf=juryOf(x);const tags=[];if(jf!=null)tags.push(`JURY: Z ${jf}`);if(c)tags.push(`TRENER −${c}, Z ${x.gate_start}`);
+  const jf=juryOf(x);const tags=[];const jd=juryD(x);if(jd)tags.push(`JURY ${sgi(jd)}`);else if(jf!=null)tags.push(`JURY: Z ${jf}`);if(c)tags.push(`TRENER −${c}, Z ${x.gate_start}`);
   return `BELKA ${x.gate??"?"}${tags.length?` (${tags.join(" · ")})`:""}${x.wind_ms!=null?` · WIATR ${x.wind_ms} M/S${x.wind_dir==="tail"?" W PLECY":x.wind_dir==="head"?" POD NARTY":" (KIERUNEK PO LĄDOWANIU)"}`:""}`}
 function livePhase(C,n){const P=C.p[n],ar=activeRun(n);if(!P||P.done)return "";
   const s=nowState(n)?.s;const onBar=(s==="belka"||s==="zawody")&&(D.visits[n]||[]).at(-1)===C.v[n];
@@ -720,12 +720,16 @@ function gateFix(j){const g=liveGate(j);if(g==null||j.gate==null||g===j.gate)ret
 // "belka docelowa 15 (na starcie 17, trener −2)" – jedna wspólna informacja
 function gateDesc(j,long){const c=coachOf(j);const lg=liveGate(j);const x=[];
   if(lg!=null&&lg!==j.gate)x.push(`na starcie ${lg}`);else if(c&&long)x.push(`z ${j.gate_start}`);
-  if(c)x.push(`trener −${c}`);const jf=juryOf(j);if(jf!=null)x.push(`jury: z ${jf}`);
+  if(c)x.push(`trener −${c}`);const jd=juryD(j);if(jd)x.push(`jury ${sgi(jd)}`);else{const jf=juryOf(j);if(jf!=null)x.push(`jury: z ${jf}`)}
   return `belka ${lg!=null&&lg!==j.gate||long?"docelowa ":""}${j.gate}${x.length?` (${x.join(", ")})`:""}`}
 function coachOf(j){return j&&j.gate_start!=null&&j.gate!=null&&j.gate<j.gate_start?j.gate_start-j.gate:0}
+// zmiana belki przez jury (automatycznie, w grze "Belka 4 (+1)"): od 15.12.2026-4 program wysyła gate_jury_d,
+// starsze skoki: zmiana z linii belki plus to, co obniżył trener (trener sam tylko obniża)
+function juryD(j){if(!j)return 0;if(j.gate_jury_d!=null)return j.gate_jury_d;if(j.gate_change==null)return 0;return j.gate_change+coachOf(j)}
+const sgi=n=>(n>0?"+":"−")+Math.abs(n);
 function gateCell(j){if(!j||j.gate==null)return "–";const c=coachOf(j);
   const lg=liveGate(j);const fix=lg!=null&&lg!==j.gate?`<small class="fix">korekta (start: ${lg})</small>`:"";
-  return `${j.gate}${fix}${c?`<small>z ${j.gate_start}, trener −${c}</small>`:(j.gate_change?`<small>(${j.gate_change>0?"+":"−"}${Math.abs(j.gate_change)})</small>`:"")}${j.gate_pts?`<small>${sg(j.gate_pts)} pkt</small>`:""}`}
+  return `${j.gate}${fix}${c?`<small>z ${j.gate_start}, trener −${c}</small>`:""}${juryD(j)?`<small>jury ${sgi(juryD(j))} (automatycznie)</small>`:""}${j.gate_pts?`<small>${sg(j.gate_pts)} pkt</small>`:""}`}
 function windCell(j){if(!j)return "–";if(j.wind_pts!=null)return sg(j.wind_pts);return j.boxes===false?"<small>brak</small>":"–"}
 function hs95(j,hill){const c=coachOf(j);if(!c||j.dist==null)return "";const hs=hsOf(hill||j.hill);if(!hs)return "";const mn=Math.round(hs*9.5)/10;
   return j.dist>=mn?`95% HS osiągnięte (min. ${f1(mn)} m), bonus za belkę`:`poniżej 95% HS (min. ${f1(mn)} m), bez bonusu za belkę`}
@@ -822,7 +826,7 @@ function render(){
     const ph=P.max?`${P.max}. SERIA`:P.qual?"KWALIFIKACJE":(C.prov?"PIERWSZY SKOK":"");
     const tot=P.max?P.total:P.qual?.total;
     const comp=[];if(lj){const c=coachOf(lj);
-      if(lj.gate!=null)comp.push(`<span><i>BELKA</i> ${lj.gate}${c?` <em>trener −${c}</em>`:""}${lj.gate_pts!=null&&lj.gate_pts!==0?` <b>${sg(lj.gate_pts)}</b>`:c?` <b>0</b>`:""}</span>`);
+      if(lj.gate!=null)comp.push(`<span><i>BELKA</i> ${lj.gate}${juryD(lj)?` <em>jury ${sgi(juryD(lj))}</em>`:""}${c?` <em>trener −${c}</em>`:""}${lj.gate_pts!=null&&lj.gate_pts!==0?` <b>${sg(lj.gate_pts)}</b>`:c?` <b>0</b>`:""}</span>`);
       if(lj.wind_pts!=null)comp.push(`<span><i>WIATR</i> <b>${sg(lj.wind_pts)}</b></span>`);else if(lj.boxes===false)comp.push(`<span><i>BEZ PRZELICZNIKÓW</i></span>`);
       const h=hs95(lj,C.hill);if(h&&/poniżej/.test(h))comp.push(`<span><i>PONIŻEJ 95% HS</i></span>`)}
     const sr=[];const row=(lab,a,p,best)=>`<tr${best?' class="bw"':""}><th>${lab}</th><td class="num">${fd(a.d)} m${fallMark(a)}${a.fall?' <span class="fall">UPADEK</span>':""}</td><td class="num">${f1(p)}</td><td class="num">${a.place?a.place+".":a.lplace?a.lplace+".*":""}</td></tr>`;

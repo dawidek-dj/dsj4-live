@@ -268,7 +268,7 @@ class Nakladka
         {
             // belka (zmiana trenera / jury) i punkty za belke i wiatr: tak samo jak przy skoku rywala
             Func<string, int?> I = k => { var x = Num(d, k); return x.HasValue ? (int?)(int)x.Value : null; };
-            var ev = new Ev { gate = I("gate"), gateStart = I("gate_start"), gateJury = I("gate_jury"), gatePts = Num(d, "gate_pts"), windPts = Num(d, "wind_pts"), windMs = Num(d, "wind_ms"), windDir = Str(d, "wind_dir") };
+            var ev = new Ev { gate = I("gate"), gateStart = I("gate_start"), gateJury = I("gate_jury"), juryD = I("gate_jury_d"), gatePts = Num(d, "gate_pts"), windPts = Num(d, "wind_pts"), windMs = Num(d, "wind_ms"), windDir = Str(d, "wind_dir") };
             if (ok) noteDet = Model.Detail(ev);
             double? dist = Num(d, "dist"), total = Num(d, "total"); var pl = Num(d, "place");
             string det = dist.HasValue ? dist.Value.ToString("0.0#", Inv) + " m" : "";
@@ -763,7 +763,7 @@ class Ev
 {
     public string uid, nick, hill, kind, file; public bool res, fin, fall; public double ts, dist;
     public double[] d; public double? total; public int? place, series;
-    public int? gate, gateStart, gateJury; public double? gatePts, windPts, windMs; public string windDir;
+    public int? gate, gateStart, gateJury, gateChange, juryD; public double? gatePts, windPts, windMs; public string windDir;
 }
 class Seg { public double? total, d; public int? place; public Ev ev; }
 class Analysis { public Seg qual; public Dictionary<int, Seg> s = new Dictionary<int, Seg>(); public int max; public double? total; public bool done; }
@@ -850,7 +850,7 @@ class Model
             e.dist = e.d[e.d.Length - 1];
             var pl = N(d, "place"); if (pl.HasValue) e.place = (int)pl.Value;
             Func<string, int?> I = k => { var x = N(d, k); return x.HasValue ? (int?)(int)x.Value : null; };
-            e.gate = I("gate"); e.gateStart = I("gate_start"); e.gateJury = I("gate_jury");
+            e.gate = I("gate"); e.gateStart = I("gate_start"); e.gateJury = I("gate_jury"); e.gateChange = I("gate_change"); e.juryD = I("gate_jury_d");
             e.gatePts = N(d, "gate_pts"); e.windPts = N(d, "wind_pts");
             // wiatr w m/s i kierunek: ze startu (wiadomosc "run") tego samego skoku
             var run = runs.LastOrDefault(r => S(r, "nick") == nick && (N(r, "ts") ?? 0) <= ts + 5 && ts - (N(r, "ts") ?? 0) <= 150);
@@ -1126,8 +1126,12 @@ class Model
         if (e.gate.HasValue)
         {
             var tags = new List<string>();
-            if (e.gateJury.HasValue && e.gateStart.HasValue && e.gateJury != e.gateStart) tags.Add("jury: z " + e.gateJury.Value);
-            if (e.gateStart.HasValue && e.gate < e.gateStart) tags.Add("trener −" + (e.gateStart.Value - e.gate.Value) + ", z " + e.gateStart.Value);
+            // jury (automatycznie, w grze "Belka 4 (+1)") osobno od zmiany trenera (gracz obniza belke przed startem)
+            int coach = e.gateStart.HasValue && e.gate < e.gateStart ? e.gateStart.Value - e.gate.Value : 0;
+            int jd = e.juryD ?? (e.gateChange.HasValue ? e.gateChange.Value + coach : 0);
+            if (jd != 0) tags.Add("jury " + (jd > 0 ? "+" : "−") + Math.Abs(jd));
+            else if (e.gateJury.HasValue && e.gateStart.HasValue && e.gateJury != e.gateStart) tags.Add("jury: z " + e.gateJury.Value);
+            if (coach > 0) tags.Add("trener −" + coach + ", z " + e.gateStart.Value);
             string g = "belka " + e.gate.Value + (tags.Count > 0 ? " (" + string.Join(", ", tags.ToArray()) + ")" : "");
             if (e.gatePts.HasValue && Math.Abs(e.gatePts.Value) >= 0.05) g += " " + sg(e.gatePts.Value) + " pkt";
             else if (e.gateStart.HasValue && e.gate < e.gateStart) g += " 0 pkt (bez 95% HS)";
