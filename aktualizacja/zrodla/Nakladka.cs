@@ -1204,7 +1204,10 @@ class Model
 // i po zamknieciu okna, a klikniecia programu (auto-eksport) i reszta ekranu dzialaja normalnie.
 class Blokada
 {
-    const int MaxSec = 10, CoolSec = 20;
+    const int CoolSec = 20;
+    // "eksport": Kontynuuj do zapisania statystyk (najwyzej 50 s); "skok": caly ekran od wyladowania do wyslania skoku (najwyzej 12 s)
+    string mode = "eksport";
+    int MaxSec { get { return mode == "skok" ? 12 : 50; } }
     readonly OknoGlowne gui;
     readonly OverlayWindow label, frame;      // napis nad przyciskiem i migajaca ramka wokol "Eksportuj statystyki"
     Rectangle erect; DateTime frameUntil = DateTime.MinValue; bool blink, frameGreen;
@@ -1247,7 +1250,8 @@ class Blokada
         if (Nakladka.Str(d, "t") != "blokada") return;
         if (Nakladka.Str(d, "on").ToLowerInvariant() != "true") { Off(Nakladka.Str(d, "why")); return; }
         var now = DateTime.Now;
-        if (now < coolUntil) return;
+        string md = Nakladka.Str(d, "mode") == "skok" ? "skok" : "eksport";
+        if (md == "eksport" && now < coolUntil) return;
         int x = (int)(Nakladka.Num(d, "x") ?? 0), y = (int)(Nakladka.Num(d, "y") ?? 0), w = (int)(Nakladka.Num(d, "w") ?? 0), h = (int)(Nakladka.Num(d, "h") ?? 0);
         if (w < 20 || h < 10) return;
         rect = new Rectangle(x, y, w, h);
@@ -1255,9 +1259,10 @@ class Blokada
         erect = ew > 20 && eh > 10 ? new Rectangle((int)(Nakladka.Num(d, "ex") ?? 0), (int)(Nakladka.Num(d, "ey") ?? 0), ew, eh) : Rectangle.Empty;
         gamePid = (int)(Nakladka.Num(d, "pid") ?? 0);
         if (active) return;                       // ten sam ekran: tylko nowy prostokat przycisku
-        since = now; eaten = 0;
+        mode = md; since = now; eaten = 0;
         if (!Hook()) return;
-        active = true; frameGreen = false; blink = true; DrawFrame(Color.FromArgb(255, 176, 32));
+        active = true; frameGreen = false; blink = true;
+        if (mode == "eksport") DrawFrame(Color.FromArgb(255, 176, 32)); else erect = Rectangle.Empty;
         tick.Start();
     }
 
@@ -1266,14 +1271,16 @@ class Blokada
         var now = DateTime.Now;
         if (active && (now - since).TotalSeconds > MaxSec)
         {
-            coolUntil = now.AddSeconds(CoolSec);
-            Off("limit " + MaxSec + " s");
-            Log("Blokada Kontynuuj zdjęta po " + MaxSec + " s (statystyki nie zostały wyeksportowane). Kliknij w grze Eksportuj statystyki, jeśli chcesz mieć te wyniki na tablicy.", false);
+            int lim = MaxSec;
+            if (mode == "eksport") coolUntil = now.AddSeconds(CoolSec);
+            Off("limit " + lim + " s");
+            Log(mode == "skok" ? "Blokada po skoku zdjęta po " + lim + " s (skok jeszcze się nie wysłał, szczegóły wyżej w Dzienniku)."
+                : "Blokada Kontynuuj zdjęta po " + lim + " s (statystyki nie zostały wyeksportowane). Kliknij w grze Eksportuj statystyki, jeśli chcesz mieć te wyniki na tablicy.", false);
             return;
         }
         if (label.Visible && now > labelUntil) label.Hide();
         // ramka Eksportuj: miga (pomaranczowa) w trakcie eksportu, po eksporcie zielona przez chwile
-        if (active) { blink = !blink; if (blink) DrawFrame(Color.FromArgb(255, 176, 32)); else frame.Hide(); }
+        if (active && mode == "eksport") { blink = !blink; if (blink) DrawFrame(Color.FromArgb(255, 176, 32)); else frame.Hide(); }
         else if (frame.Visible && now > frameUntil) frame.Hide();
         if (!active && !label.Visible && !frame.Visible) tick.Stop();
     }
@@ -1311,7 +1318,7 @@ class Blokada
             tick.Start();
         }
         else { if (label.Visible) label.Hide(); if (frame.Visible) frame.Hide(); }
-        if (was && eaten > 0) Log("Blokada Kontynuuj: zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " przed eksportem statystyk (" + why + ")", true);
+        if (was && eaten > 0) Log((mode == "skok" ? "Blokada po skoku" : "Blokada Kontynuuj") + ": zatrzymano " + eaten + " " + (eaten == 1 ? "kliknięcie" : "kliknięć") + " przed eksportem statystyk (" + why + ")", true);
     }
 
     bool GameOnTop()
@@ -1354,7 +1361,7 @@ class Blokada
                 int msg = wParam.ToInt32();
                 var k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
                 int vk = (int)k.vk;
-                if (vk == 0x0D || vk == 0x20)      // Enter, spacja
+                if (vk == 0x0D || vk == 0x20 || (vk == 0x1B && mode == "skok"))      // Enter, spacja (po skoku tez Esc)
                 {
                     bool down = msg == 0x0100 || msg == 0x0104, up = msg == 0x0101 || msg == 0x0105;
                     if (down && active && (k.flags & 0x10) == 0 && GameOnTop()) { if (keysEaten.Add(vk)) Eaten(); return new IntPtr(1); }
@@ -1369,7 +1376,7 @@ class Blokada
     void Eaten()
     {
         eaten++;
-        try { gui.BeginInvoke((Action)(() => { if (active) ShowLabel("Czekaj, program eksportuje statystyki…", Color.FromArgb(255, 176, 32), 3, rect); })); } catch { }
+        try { gui.BeginInvoke((Action)(() => { if (active) ShowLabel(mode == "skok" ? "Czekaj, zapisuję skok na tablicy…" : "Najpierw eksport statystyk (miga przycisk Eksportuj)…", Color.FromArgb(255, 176, 32), 3, mode == "skok" ? new Rectangle(rect.X, rect.Y + (int)(150 * sc), rect.Width, 10) : rect); })); } catch { }
     }
 
     bool Hook()

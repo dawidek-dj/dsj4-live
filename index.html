@@ -326,7 +326,7 @@ body.tv .cbar,body.tv #chatbox{display:none!important}body.tv .tick{height:52px;
 <script>
 {
 const INJ_ROOM=/*POKOJ*/"", INJ_ME=/*JA*/"", INJ_ADM=/*ADMIN*/"", INJ_KEY=/*KLUCZ*/"";
-const BOARD_VER="15.12.2026-5";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
+const BOARD_VER="15.12.2026-6";   // wersja tablicy: zmieniać przy każdej zmianie (widać ją na dole strony)
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1=x=>x==null||isNaN(x)?"–":Number(x).toFixed(1);
@@ -422,7 +422,7 @@ function connect(){
   if(es)es.close();
   es=new EventSource(`${SERVER}/${encodeURIComponent(ROOM)}/sse?since=all${AUTH?"&"+AUTH:""}`);
   openedAt=Date.now();
-  es.onopen=()=>{connected=true;status();setTimeout(archive,15000)};
+  es.onopen=()=>{connected=true;status();setTimeout(archive,15000);setTimeout(flushPend,3000)};
   es.onerror=()=>{connected=false;status()};
   lastEv=Date.now();es.addEventListener("keepalive",()=>{lastEv=Date.now()});es.addEventListener("open",()=>{lastEv=Date.now()});
   es.onmessage=e=>{lastEv=Date.now();try{const m=JSON.parse(e.data);if(m.event!=="message")return;
@@ -434,8 +434,19 @@ async function pub(obj,title){
   if(WIDZ)return;
   obj.v=1;obj.uid=obj.uid||uid();obj.ts=obj.ts||Math.floor(Date.now()/1000);if(ADM)obj.adm=ADM;
   add(obj,false);save();render();
-  try{await fetch(PUBURL,{method:"POST",body:JSON.stringify({topic:ROOM,title:title||"dsj4-live",message:JSON.stringify(obj)})})}catch(e){}
+  // serwer mógł odrzucić wiadomość (brak sieci, limit wiadomości): wtedy inne urządzenia by jej nie dostały
+  // (np. wyczyszczenie Pucharu Świata widać było tylko tutaj). Kolejka w przeglądarce ponawia, aż serwer ją odeśle.
+  if(!(await sendNow(obj,title))){const l=pendList();if(!l.some(x=>x.o.uid===obj.uid))l.push({o:obj,t:title||"dsj4-live"});pendSet(l);status()}
 }
+async function sendNow(obj,title){try{const r=await fetch(PUBURL,{method:"POST",body:JSON.stringify({topic:ROOM,title:title||"dsj4-live",message:JSON.stringify(obj)})});return r.ok}catch(e){return false}}
+const PEND=()=>"dsj4live:pend:"+ROOM;
+function pendList(){try{return JSON.parse(store.get(PEND())||"[]")}catch(e){return []}}
+function pendSet(l){store.set(PEND(),JSON.stringify(l.slice(-50)))}
+let pendBusy=false;
+async function flushPend(){if(pendBusy||!ROOM||WIDZ)return;let l=pendList().filter(x=>!seen.has(x.o.uid));if(!l.length){if(pendList().length){pendSet([]);status()}return}
+  pendBusy=true;try{const left=[];for(const x of l){if(!(await sendNow(x.o,x.t)))left.push(x);await new Promise(r=>setTimeout(r,800))}
+    const now=pendList().filter(x=>!seen.has(x.o.uid)&&left.some(y=>y.o.uid===x.o.uid));pendSet(now);status()}finally{pendBusy=false}}
+setInterval(flushPend,20000);
 
 // ---------- skocznie, konkursy, admin
 function fold(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/ł/g,"l").toLowerCase()}
@@ -1090,7 +1101,8 @@ function status(){
   const live=$("live");live.className="live"+(connected?" on":"");
   const t=Math.max(0,...[...results,...jumps].map(x=>x.ts));const s=t?Math.max(0,Math.round(Date.now()/1000-t)):null;
   $("ago").textContent=!connected?"łączenie…":s==null?"na żywo":`na żywo · ${s<60?s+" s":s<3600?Math.floor(s/60)+" min":Math.floor(s/3600)+" h"} temu`;
-  $("conn").textContent=connected?"Połączono z serwerem":"Brak połączenia, ponawiam…";$("conn").className=connected?"":"bad";
+  const pn=pendList().filter(x=>!seen.has(x.o.uid)).length;
+  $("conn").textContent=(connected?"Połączono z serwerem":"Brak połączenia, ponawiam…")+(pn?` · ${pn} ${pn===1?"zmiana nie dotarła":"zmiany nie dotarły"} jeszcze do serwera (inne urządzenia jej nie widzą), ponawiam co 20 s`:"");$("conn").className=connected&&!pn?"":"bad";
 }
 setInterval(status,5000);
 // stany zależne od czasu ("w locie" gaśnie po 90 s, "na belce"/"po skoku" po 10 min): bez nowych wiadomości

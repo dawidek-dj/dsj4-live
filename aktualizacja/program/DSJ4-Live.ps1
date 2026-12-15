@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "15.12.2026-5"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-6"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -64,7 +64,7 @@ function Load-Config {
         }
         $changed = $true
     }
-    foreach ($def in @(@("admin", $cfg.nick), @("token", ""), @("zrzuty", $true), @("powtorka", $true), @("powtorka_kl_s", 12), @("auto_eksport", $true), @("blokada_kontynuuj", $true), @("powiadomienia_info", $false))) {
+    foreach ($def in @(@("admin", $cfg.nick), @("token", ""), @("zrzuty", $true), @("powtorka", $true), @("powtorka_kl_s", 12), @("auto_eksport", $true), @("blokada_kontynuuj", $true), @("blokada_skok", $true), @("powiadomienia_info", $false))) {
         if ($cfg.PSObject.Properties.Name -notcontains $def[0]) {
             $cfg | Add-Member -NotePropertyName $def[0] -NotePropertyValue $def[1] -Force; $changed = $true
         }
@@ -527,7 +527,7 @@ function Send-Jump($cfg) {
     if (-not $b -or $b.dists.Count -eq 0) { return }
     # ten sam skok odczytany drugi raz (pasek mignal) - nie wysylamy go ponownie
     $sig = "$(($b.dists | ForEach-Object { $_.ToString($Inv) }) -join ',')|$($b.total)"
-    if ($sig -eq $LastJump.sig -and ((Get-Date) - $LastJump.t).TotalSeconds -lt 300) { Log "Ten sam skok odczytany drugi raz - pomijam" $false; return }
+    if ($sig -eq $LastJump.sig -and ((Get-Date) - $LastJump.t).TotalSeconds -lt 300) { if ($Blk.mode -eq "skok") { Blk-Off "ten sam skok" $false }; Log "Ten sam skok odczytany drugi raz - pomijam" $false; return }
     $LastJump.sig = $sig; $LastJump.t = Get-Date
     if ($Jmp.base.hill) { $GRec.hill = $Jmp.base.hill }
     if (-not $Run.started) { Log "Ten skok bez wiadomosci 'na belce/start': odliczanie widziane: $([bool]$Run.seen), licznik: [$($Run.hist -join ' ')], nazwisko odczytane na belce: '$($Run.nameTxt)' (w ustawieniach: '$($cfg.skoczek)')" $false }
@@ -592,6 +592,7 @@ function Send-Jump($cfg) {
     }
     try {
         Post-Ntfy $cfg $cfg.pokoj "dsj4-live" $json
+        if ($Blk.mode -eq "skok") { Blk-Off "zapisano" $false }
         # nakladka: "zapisano na tablicy" u gory ekranu gry (gracz nie musi patrzec w telefon)
         Gui-Stan ([ordered]@{ t = "zapis"; ok = $true; co = "skok"; dist = $dist; total = $b.total; place = $b.place; fall = [bool]$b.fall
             gate = $b.gate; gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_jury_d = $juryD; gate_pts = $gatePts; wind_pts = $windPts; wind_ms = $Run.ws; wind_dir = $Run.wdir })
@@ -601,6 +602,7 @@ function Send-Jump($cfg) {
             try { Post-Image $cfg $img $title } catch { Log "Nie udalo sie wyslac zrzutu ekranu ($($_.Exception.Message))" $false }
         }
     } catch {
+        if ($Blk.mode -eq "skok") { Blk-Off "blad wysylki" $false }
         Gui-Stan ([ordered]@{ t = "zapis"; ok = $false; co = "skok"; dist = $dist })
         Log "Odczytano skok, ale nie udalo sie wyslac ($($_.Exception.Message))" $false
     }
@@ -730,21 +732,39 @@ function Exp-Log([string]$why, [bool]$ok = $false) {
     $Exp.said += $why
     Log "Auto-eksport: $why" $ok
 }
-# Blokada "Kontynuuj": tylko od klikniecia Eksportuj do zapisania pliku (zwykle 1-2 s, najwyzej 4 s) na koncowych wynikach
-# kwalifikacji i konkursu. Nigdy przed skokiem, na wynikach w trakcie serii ani po 1. serii (tam Eksportuj jest szary,
-# a Kontynuuj trzeba kliknac, zeby gra wczytala wszystkich zawodnikow). W tym czasie okno programu (Deluxe Ski Jump 4 - Live.exe)
-# polyka klikniecie w Kontynuuj (i Enter/spacje), a ramka przycisku Eksportuj miga; po eksporcie blyska na zielono.
+# Blokada "Kontynuuj": na koncowych wynikach (kwalifikacje, konkurs), gdy przycisk Eksportuj jest aktywny (bialy napis),
+# od pojawienia sie ekranu do zapisania pliku statystyk (auto-eksport albo reczne klikniecie), najwyzej 45 s.
+# Nigdy przed skokiem, na wynikach w trakcie serii ani po 1. serii (tam Eksportuj jest szary, a Kontynuuj trzeba kliknac,
+# zeby gra wczytala wszystkich zawodnikow). W tym czasie okno programu (Deluxe Ski Jump 4 - Live.exe) polyka klikniecie
+# w Kontynuuj (i Enter/spacje), a ramka przycisku Eksportuj miga; po eksporcie blyska na zielono.
+# Blokada po skoku ("blokada_skok"): od wyladowania naszego skoczka do wyslania skoku na tablice (zwykle 2-4 s, najwyzej 12 s)
+# gra nie dostaje klikniec ani Enter/spacji/Esc, zeby nie wyjsc z ekranu skoku przed odczytem ramek Belka/Wiatr.
 # Program wysyla tylko "wlacz/wylacz" z prostokatem przycisku (piksele ekranu); okno samo pilnuje limitu czasu,
 # wiec gra nie moze sie zablokowac: najwyzej 15 s, potem przerwa, a wyjscie z ekranu wynikow albo zatrzymanie programu zdejmuje blokade.
-$Blk = @{ on = $false; skip = $false; at = [datetime]::MinValue; rect = $null }
+$Blk = @{ on = $false; skip = $false; at = [datetime]::MinValue; rect = $null; mode = "" }
 function Blk-Enabled($cfg) { return ($env:DSJ4_GUI -eq "1" -and $cfg.auto_eksport -and $cfg.blokada_kontynuuj -ne $false) }
 function Blk-On($cfg, $lay, [string]$why) {
     if ($Blk.on -or -not (Blk-Enabled $cfg)) { return }
     # lewy przycisk na dole ekranu wynikow (Kontynuuj); Kontynuuj-Rect moze go poprawic po odczycie napisow
     $r = $Blk.rect; if (-not $r) { $r = @(100, 994, 410, 58) }
-    $Blk.on = $true; $Blk.at = Get-Date
-    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = $why
+    $Blk.on = $true; $Blk.at = Get-Date; $Blk.mode = "eksport"
+    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; mode = "eksport"; x = [int]($r[0] * $lay.sx); y = [int]($r[1] * $lay.sy); w = [int]($r[2] * $lay.sx); h = [int]($r[3] * $lay.sy); pid = $Scr.gamePid; why = $why
         ex = [int](514 * $lay.sx); ey = [int](996 * $lay.sy); ew = [int](298 * $lay.sx); eh = [int](54 * $lay.sy) })
+}
+function Blk-Jump($cfg) {
+    if ($Blk.on -or $env:DSJ4_GUI -ne "1" -or $cfg.blokada_skok -eq $false) { return }
+    $Blk.on = $true; $Blk.at = Get-Date; $Blk.mode = "skok"
+    Gui-Stan ([ordered]@{ t = "blokada"; on = $true; mode = "skok"; x = 0; y = 0; w = [DsjWin]::GetSystemMetrics(0); h = [DsjWin]::GetSystemMetrics(1); pid = $Scr.gamePid; why = "skok" })
+}
+# przycisk Eksportuj aktywny: bialy napis (szary = nieaktywny) albo podswietlony kursorem (ramka (42,254,252))
+function Export-Active($lay) {
+    $c = [DsjWin]::Avg([int](660 * $lay.sx), [int](1004 * $lay.sy))
+    if ($c[0] -lt 90 -and $c[1] -gt 215 -and $c[2] -gt 215) { return $true }
+    $bmp = Grab $lay 530 1004 260 36
+    try { $n = [DsjOcr]::WhiteCount($bmp) } finally { $bmp.Dispose() }
+    $on = $n -gt [int](60 * $lay.sx * $lay.sy)
+    Exp-Log "przycisk Eksportuj: $n jasnych pikseli - $(if ($on) { 'aktywny' } else { 'nieaktywny (szary)' })" $true
+    return $on
 }
 function Blk-Off([string]$why, [bool]$skip = $true) {
     if ($skip) { $Blk.skip = $true }
@@ -775,7 +795,7 @@ function Auto-Export($cfg) {
     $byColor = Results-Screen $lay
     if (-not $byColor) { Blk-Off "koniec ekranu wynikow" $false; $Blk.skip = $false }
     # blokada nie dluzej niz 12 s (okno programu i tak zdejmuje ja po 15 s)
-    if ($Blk.on -and ((Get-Date) - $Blk.at).TotalSeconds -gt 12) { Blk-Off "limit czasu"; Exp-Log "blokada Kontynuuj zdjeta po 12 s bez eksportu" $false }
+    if ($Blk.on -and ((Get-Date) - $Blk.at).TotalSeconds -gt 45) { Blk-Off "limit czasu"; Exp-Log "blokada Kontynuuj zdjeta po 45 s bez eksportu" $false }
     # ekran wynikow po kolorach: sprawdzamy co ok. 0,8 s (gracz potrafi szybko kliknac Kontynuuj); inaczej co ok. 4 s po napisie
     if (-not $byColor -and $Exp.tick % 10 -ne 0) { return }
     # po kliknieciu: czy gra zapisala plik? jesli nie w ciagu ok. 4 s, klikamy jeszcze raz (najwyzej 3 razy)
@@ -788,8 +808,8 @@ function Auto-Export($cfg) {
         $newf = @(Get-ChildItem -LiteralPath $folder -Filter *.txt -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Exp.clickAt.AddSeconds(-1) })
         if ($newf.Count -gt 0) { $Exp.fileSeen = $true; Blk-Off "wyeksportowano"; Log "Auto-eksport: gra zapisala plik $($newf[0].Name)" $true; return }
         if (((Get-Date) - $Exp.clickAt).TotalSeconds -lt 4) { return }
-        Blk-Off "brak pliku po 4 s"          # Eksportuj chyba nieaktywny: Kontynuuj od razu wolne, kolejne proby juz bez blokady
-        if ($Exp.clicks -ge 3) { Blk-Off "brak pliku"; Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
+        if ($Blk.on -and -not (Export-Active $lay)) { Blk-Off "Eksportuj nieaktywny" }   # szary przycisk: Kontynuuj od razu wolne
+        if ($Exp.clicks -ge 3) { Exp-Log "3 klikniecia programu bez pliku - kliknij Eksportuj statystyki sam (Kontynuuj jest zablokowane najwyzej 45 s)" $false; Exp-Log "3 klikniecia bez pliku w folderze Stats - przycisk Eksportuj jest chyba nieaktywny (szary) na tym ekranie" $false; return }
         $Exp.handled = $false
         Log "Auto-eksport: po kliknieciu nie ma nowego pliku - klikam jeszcze raz" $false
     }
@@ -826,13 +846,13 @@ function Auto-Export($cfg) {
         # nowy ekran wynikow (np. po kwalifikacjach wyniki serii albo koncowe): od nowa
         $Exp.clicks = 0; $Exp.said = @(); $Exp.fileSeen = $false; $Exp.handled = $false
     }
-    if ($Exp.clicks -ge 3) { Blk-Off "brak pliku"; return }
+    if ($Exp.clicks -ge 3) { return }
     if ($Exp.clicks -eq 0 -and (Blk-Enabled $cfg)) {
         $kr = $null; try { $kr = Kontynuuj-Rect $lay } catch {}
         if ($kr -and (-not $Blk.rect -or $kr[0] -ne $Blk.rect[0])) { $Blk.rect = $kr; if ($Blk.on) { $Blk.on = $false; Blk-On $cfg $lay "przycisk Kontynuuj odczytany" } }
     }
     # blokujemy tylko przy pierwszym kliknieciu i nie po 1. serii (tam Eksportuj jest nieaktywny)
-    if ($Exp.clicks -eq 0 -and $ft -notmatch 'pierwsz|1\.?\s*seri') { Blk-On $cfg $lay "eksport" }
+    if ($Exp.clicks -eq 0 -and $ft -notmatch 'pierwsz|1\.?\s*seri' -and (Blk-Enabled $cfg) -and (Export-Active $lay)) { Blk-On $cfg $lay "eksport" }
     $cx = [int](660 * $lay.sx); $cy = [int](1022 * $lay.sy)
     [DsjWin]::ClickStay($cx, $cy)
     $Exp.handled = $true; $Exp.clicks = $Exp.clicks + 1; $Exp.clickAt = Get-Date; $Exp.fileSeen = $false; $Exp.title = $title
@@ -1108,8 +1128,10 @@ function Screen-Tick($cfg) {
     if ($ms -ge 1200 -and [DsjReplay]::Running) { [DsjReplay]::Stop() }
     $barOn = Bar-Present $lay
     if ([DsjOcr]::Lost) { return }                     # ekran niedostepny: czekamy, skok nie przepada
+    if ($Blk.on -and $Blk.mode -eq "skok" -and ((Get-Date) - $Blk.at).TotalSeconds -gt 12) { Blk-Off "limit po skoku" $false }
     if (-not $barOn) {
         if ($Jmp.base -and -not $Jmp.skip) { Send-Jump $cfg }
+        if ($Blk.mode -eq "skok") { Blk-Off "koniec ekranu skoku" $false }
         $Jmp.state = "idle"; $Jmp.baseCount = $null; return
     }
     if (-not $Jmp.base -and $ms -ge 300) {
@@ -1121,6 +1143,7 @@ function Screen-Tick($cfg) {
             [DsjReplay]::Clear()
             $Jmp.state = "idle"; return
         }
+        Blk-Jump $cfg            # nasz skok: do wyslania na tablice gra nie dostaje klikniec (wyjscie z ekranu skoku)
     }
     $cols = Box-Colors $lay
     if ($cols[0] -or $cols[1]) { $Jmp.boxTicks = $Jmp.boxTicks + 1 } else { $Jmp.boxTicks = 0 }
