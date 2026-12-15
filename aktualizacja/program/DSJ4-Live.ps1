@@ -9,7 +9,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $CfgPath = Join-Path $Here "ustawienia.json"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 $Version = 1
-$ProgVer = "15.12.2026-3"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
+$ProgVer = "15.12.2026-4"    # wersja programu: tablica i okno programu pokazuja ja; podbijaj razem z aktualizacja/wersja.json
 
 # ------------------------------------------------------------ ustawienia
 function Find-StatsDir {
@@ -461,7 +461,8 @@ function Read-GateLine($lay) {
     $gl = ReadNum $lay 85 50 400 30
     $r = @{ text = $gl; gate = $null; change = $null; pts = $null; min = $null }
     foreach ($dm in [regex]::Matches($gl, '(\d{2,3}\.\d)')) { $dv = [double]::Parse($dm.Groups[1].Value, $Inv); if ($dv -ge 30) { $r.min = $dv } }
-    $mg = [regex]::Match($gl, '^\s*(\d{1,2})(?:\s*\(\s*([+-]\d{1,2})\s*\))?(?:\s*\(\s*([+-]\d{1,2}\.\d))?')
+    # "4 (+1) (-2.6 punkty)": belka, zmiana wzgledem belki serii (jury albo trener), punkty za belke; nawiasy okragle albo kwadratowe
+    $mg = [regex]::Match($gl, '^\s*(\d{1,2})(?:\s*[\(\[]?\s*([+-]\d{1,2})(?![\d.])\s*[\)\]]?)?(?:\s*[\(\[]?\s*([+-]\d{1,2}\.\d))?')
     if ($mg.Success) {
         $r.gate = [int]$mg.Groups[1].Value
         if ($mg.Groups[2].Success) { $r.change = [int]$mg.Groups[2].Value }
@@ -541,6 +542,11 @@ function Send-Jump($cfg) {
     } elseif ($null -ne $b.min -and $null -ne $dist0 -and $dist0 -lt $b.min -and $b.gatePtsLine -gt 0) {
         $gatePts = 0     # obnizona belka, ale bez 95% HS: punktow za belke nie ma
     }
+    # zmiana belki przez jury (automatycznie, np. "Belka 4 (+1)"): zmiana z linii belki plus to, co obnizyl trener
+    $coachN = 0; if ($null -ne $Jmp.startGate -and $null -ne $b.gate -and $b.gate -lt $Jmp.startGate) { $coachN = $Jmp.startGate - $b.gate }
+    $juryD = $null; if ($null -ne $b.gateChange) { $juryD = $b.gateChange + $coachN; if ($juryD -eq 0) { $juryD = $null } }
+    # punkty za belke przy zmianie jury sa zawsze przyznane: gdy ramki "Belka" nie zlapalismy, bierzemy je z linii belki
+    if ($null -ne $juryD -and $coachN -eq 0 -and ($null -eq $gatePts -or $gatePts -eq 0) -and $b.gatePtsLine) { $gatePts = $b.gatePtsLine }
     $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $dist = $b.dists[-1]
     $msg = [ordered]@{
@@ -548,7 +554,7 @@ function Send-Jump($cfg) {
         total = $b.total; place = $b.place; gate = $b.gate; gate_change = $b.gateChange; gate_pts = $gatePts
         wind_pts = $windPts; boxes = [bool]$boxes; ts = $ts
         gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_start_change = $Jmp.startChange; wc = [int]$cfg.konkursy_ps; adm = $cfg.admin
-        hs = $b.hs; min = $b.min
+        hs = $b.hs; min = $b.min; gate_jury_d = $juryD
     }
     if ($b.fall) { $msg.fall = $true }
     Gui-Stan $msg
@@ -575,7 +581,8 @@ function Send-Jump($cfg) {
     $json = $msg | ConvertTo-Json -Compress -Depth 4
     $fmt = { param($v) if ($null -eq $v) { "-" } else { $v.ToString("+0.0;-0.0;0.0", $Inv) } }
     $coach = ""
-    if ($null -ne $Jmp.startGate -and $null -ne $b.gate -and $b.gate -lt $Jmp.startGate) { $coach = " (trener: $($Jmp.startGate) -> $($b.gate))" }
+    if ($coachN -gt 0) { $coach = " (trener: $($Jmp.startGate) -> $($b.gate))" }
+    if ($null -ne $juryD) { $coach += " (jury: $(([int]$juryD).ToString('+0;-0')))" }
     $txt = "Skok: $($dist.ToString('0.0#', $Inv)) m, nota $($b.total), miejsce $($b.place), belka $($b.gate)$coach $(& $fmt $gatePts), wiatr $(& $fmt $windPts)"
     if ($b.fall) { $txt += " - UPADEK (nie liczy sie do rekordow)" }
     if ($Diagnostyka) {
@@ -587,7 +594,7 @@ function Send-Jump($cfg) {
         Post-Ntfy $cfg $cfg.pokoj "dsj4-live" $json
         # nakladka: "zapisano na tablicy" u gory ekranu gry (gracz nie musi patrzec w telefon)
         Gui-Stan ([ordered]@{ t = "zapis"; ok = $true; co = "skok"; dist = $dist; total = $b.total; place = $b.place; fall = [bool]$b.fall
-            gate = $b.gate; gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_pts = $gatePts; wind_pts = $windPts; wind_ms = $Run.ws; wind_dir = $Run.wdir })
+            gate = $b.gate; gate_start = $Jmp.startGate; gate_jury = $Jmp.juryFrom; gate_jury_d = $juryD; gate_pts = $gatePts; wind_pts = $windPts; wind_ms = $Run.ws; wind_dir = $Run.wdir })
         if ($cfg.powiadomienia_info) { try { Post-Ntfy $cfg ($cfg.pokoj + "-info") "$($cfg.nick): $($b.hill)" $txt } catch {} }
         Log $txt $true
         if ($cfg.zrzuty -and $img) {
@@ -1119,7 +1126,10 @@ function Screen-Tick($cfg) {
     }
     $cols = Box-Colors $lay
     if ($cols[0] -or $cols[1]) { $Jmp.boxTicks = $Jmp.boxTicks + 1 } else { $Jmp.boxTicks = 0 }
-    if ($Jmp.base -and ($Jmp.boxTicks -ge 2 -or $ms -gt 3500)) {
+    # linia belki pokazuje zmiane/punkty, a widac tylko jedna ramke: ramka "Belka" moze pojawic sie chwile pozniej, czekamy do 3 s
+    $oneBox = [bool]($cols[0]) -ne [bool]($cols[1])
+    $waitGate = $Jmp.base -and $oneBox -and -not $cols[0] -and ($Jmp.base.gateChange -or $Jmp.base.gatePtsLine) -and $ms -lt 3000
+    if ($Jmp.base -and -not $waitGate -and ($Jmp.boxTicks -ge 2 -or $ms -gt 3500)) {
             if ($Jmp.boxTicks -ge 2) {
                 $Jmp.boxes = Read-Boxes $lay $cols
                 $wv = $Jmp.boxes.wind

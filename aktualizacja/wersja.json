@@ -1,6 +1,7 @@
 {
-  "wersja": "15.12.2026-3",
+  "wersja": "15.12.2026-4",
   "opis": [
+    "Zmiana belki przez jury (automatycznie, w grze „Belka 4 (+1)”) jest teraz rozpoznawana i pokazywana osobno od zmiany trenera: na tablicy „jury +1”, a Twoje obniżenie belki „trener −1, z 5”. Punkty za belkę przy zmianie jury trafiają na tablicę także wtedy, gdy ramka „Belka” pojawi się chwilę później (program czeka na nią do 3 s albo bierze punkty z linii belki). To samo widać w nakładce.",
     "Przycisk „Kontynuuj” na ekranie końcowych wyników (kwalifikacje, 1. seria, konkurs) jest zablokowany, dopóki program nie wyeksportuje statystyk (zwykle 1–2 s). Kliknięcie w tym czasie pokazuje nad przyciskiem „Czekaj, program eksportuje statystyki…”. Blokada trwa najwyżej 15 s, więc gra nie może się zablokować. Wyłącznik w Ustawieniach.",
     "Tablica: gdy wejdziesz do kwalifikacji (albo serii), od razu widać „w zawodach (kwalifikacje), czeka na swój skok”, a nie dopiero po starcie Twojego skoczka z belki.",
     "Nakładka: po skoku i po eksporcie statystyk u góry ekranu gry pojawia się na kilka sekund „Zapisano na tablicy” z odległością, notą, belką (także zmianą trenera albo jury) i punktami za belkę i wiatr (albo czerwona informacja, gdy wysyłka się nie udała). Nie trzeba patrzeć w telefon. Wyłącznik w Ustawieniach.",
